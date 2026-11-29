@@ -479,7 +479,7 @@ RETURNS SETOF uuid
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $$
 DECLARE
   v_patient_exists boolean;
   v_target_exists boolean;
@@ -572,7 +572,7 @@ BEGIN
 
   RETURN QUERY SELECT unnest(v_new_ids);
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.approve_authorization_with_audit(uuid, integer, integer, date, text, boolean, bigint, uuid, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.approve_authorization_with_audit(uuid, integer, integer, date, text, boolean, bigint, uuid, text, text) TO service_role;
