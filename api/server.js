@@ -8018,6 +8018,7 @@ async function commitClaimCsvImport(input, actor) {
     let committed = [];
     let patientId = null;
     let patientOutcome = null;
+    let sessionSync;
     if (present.length > 0) {
       const request = importCommitInput.parse({
         kind: input.kind,
@@ -8043,12 +8044,14 @@ async function commitClaimCsvImport(input, actor) {
       committed = r.groups[0].lines;
       patientId = r.groups[0].patientId;
       patientOutcome = r.groups[0].patientOutcome ?? null;
+      sessionSync = r.groups[0].sessionSync;
     }
     results.push({
       groupKey: g.groupKey,
       patientId,
       patientOutcome,
-      lines: [...committed, ...missing.map((k) => notInFile(k, "This line is not in the file any more."))]
+      lines: [...committed, ...missing.map((k) => notInFile(k, "This line is not in the file any more."))],
+      ...sessionSync ? { sessionSync } : {}
     });
   }
   return { importBatchId, groups: results };

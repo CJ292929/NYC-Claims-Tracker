@@ -634,6 +634,7 @@ export async function commitClaimCsvImport(input: z.infer<typeof csvImportCommit
     let committed: CommitLineResult[] = [];
     let patientId: string | null = null;
     let patientOutcome: CommitGroupResult["patientOutcome"] = null;
+    let sessionSync: CommitGroupResult["sessionSync"];
     if (present.length > 0) {
       const request = importCommitInput.parse({
         kind: input.kind,
@@ -659,12 +660,15 @@ export async function commitClaimCsvImport(input: z.infer<typeof csvImportCommit
       committed = r.groups[0].lines;
       patientId = r.groups[0].patientId;
       patientOutcome = r.groups[0].patientOutcome ?? null;
+      // CMS1500: how the saved service dates synced to the authorization tracker.
+      sessionSync = r.groups[0].sessionSync;
     }
     results.push({
       groupKey: g.groupKey,
       patientId,
       patientOutcome,
       lines: [...committed, ...missing.map(k => notInFile(k, "This line is not in the file any more."))],
+      ...(sessionSync ? { sessionSync } : {}),
     });
   }
   return { importBatchId, groups: results };
