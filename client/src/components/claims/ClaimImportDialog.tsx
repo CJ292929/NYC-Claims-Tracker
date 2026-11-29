@@ -67,6 +67,8 @@ import { CLAIM_UPLOAD_MAX_BYTES, CLAIM_UPLOAD_MAX_LABEL, type Cms1500ImportLine,
 import { formatCalendarDate } from "@/lib/date";
 import { CLAIM_CSV_MAX_BYTES, CLAIM_CSV_TEMPLATES } from "@shared/claimCsvTemplates";
 import { downloadClaimCsvTemplate } from "./ClaimCsvTemplatePanel";
+import { SessionSyncList, toastSessionSync, useRefreshAfterSessionSync } from "./SessionSync";
+import type { SessionSyncResult } from "@shared/periodCorrections";
 
 type Kind = "cms1500" | "eob";
 
@@ -86,6 +88,8 @@ interface FileEntry {
   /** P4-P26 (source="csv"): the file text, re-sent on every preview/save, and its row errors. */
   csvText?: string;
   rowErrors?: CsvRowError[];
+  /** CMS1500: how the saved service dates synced to the authorization tracker. */
+  sessionSync?: SessionSyncResult[];
 }
 
 export interface ClaimImportDialogProps {
@@ -175,6 +179,7 @@ export function ClaimImportDialog(props: ClaimImportDialogProps) {
 
   const preview = trpc.claims.importPreview.useMutation();
   const commit = trpc.claims.importCommit.useMutation();
+  const refreshAfterSync = useRefreshAfterSessionSync();
   const csvPreview = trpc.claims.csvImportPreview.useMutation();
   const csvCommit = trpc.claims.csvImportCommit.useMutation();
   const needsRoster = mode === "bulk";
@@ -424,8 +429,14 @@ export function ClaimImportDialog(props: ClaimImportDialogProps) {
           // "created" sticks: a retried group finding its patient must still count as new.
           if (g.patientOutcome && patientOutcomes[g.groupKey] !== "created") patientOutcomes[g.groupKey] = g.patientOutcome;
         }
-        return { ...e, saving: false, recheck: true, review: { ...e.review, results, patientOutcomes } };
+        // Latest sync result per (period, date): a retry replaces the earlier one.
+        const sync = new Map((e.sessionSync ?? []).map(r => [`${r.authPeriod}|${r.dateOfService}`, r]));
+        for (const g of result.groups) for (const r of g.sessionSync ?? []) sync.set(`${r.authPeriod}|${r.dateOfService}`, r);
+        return { ...e, saving: false, recheck: true, sessionSync: Array.from(sync.values()), review: { ...e.review, results, patientOutcomes } };
       }));
+      const syncResults = result.groups.flatMap(g => g.sessionSync ?? []);
+      for (const pid of Array.from(new Set(result.groups.filter(g => (g.sessionSync ?? []).length > 0 && g.patientId).map(g => g.patientId!)))) refreshAfterSync(pid);
+      toastSessionSync(syncResults);
       const lines = result.groups.flatMap(g => g.lines);
       const saved = lines.filter(l => l.status === "saved").length;
       const held = lines.filter(l => l.status === "held").length;
@@ -665,6 +676,7 @@ function FileCard(props: {
       </div>
 
       {entry.error && <p className="px-3 py-2 text-sm text-destructive">{entry.error}</p>}
+      {entry.sessionSync && entry.sessionSync.length > 0 && <SessionSyncList results={entry.sessionSync} className="mx-3 mt-2" />}
 
       {entry.rowErrors && entry.rowErrors.length > 0 && (
         <div className="mx-3 mt-2 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-800" data-testid="claim-csv-row-errors">

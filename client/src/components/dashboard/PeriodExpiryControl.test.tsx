@@ -14,11 +14,17 @@ const h = vi.hoisted(() => {
   return {
     invalidations,
     utils: {
-      visits: { authAlerts: { invalidate: inv("authAlerts") }, listByPatient: { invalidate: inv("listByPatient") }, completedPatientIds: { invalidate: inv("completedPatientIds") } },
+      visits: {
+        authAlerts: { invalidate: inv("authAlerts") }, listByPatient: { invalidate: inv("listByPatient") }, completedPatientIds: { invalidate: inv("completedPatientIds") },
+        restoreOptions: { invalidate: inv("restoreOptions") }, historyForPatient: { invalidate: inv("historyForPatient") },
+      },
       patients: { list: { invalidate: inv("patients.list") } },
-      claims: { periodsForPatient: { invalidate: inv("periodsForPatient") } },
+      claims: { periodsForPatient: { invalidate: inv("periodsForPatient") }, getByPatientAndPeriod: { invalidate: inv("claims") } },
     },
     expire: { opts: null as any, inputs: [] as any[] },
+    voidRestore: { opts: null as any, inputs: [] as any[] },
+    voidOnly: { opts: null as any, inputs: [] as any[] },
+    options: { data: undefined as any, isLoading: false, isError: false, queries: [] as any[] },
   };
 });
 
@@ -33,6 +39,24 @@ vi.mock("@/lib/trpc", () => ({
           return { mutate: (input: any) => h.expire.inputs.push(input), isPending: false };
         },
       },
+      voidPeriodAndRestore: {
+        useMutation: (opts: any) => {
+          h.voidRestore.opts = opts;
+          return { mutate: (input: any) => h.voidRestore.inputs.push(input), isPending: false };
+        },
+      },
+      voidPeriod: {
+        useMutation: (opts: any) => {
+          h.voidOnly.opts = opts;
+          return { mutate: (input: any) => h.voidOnly.inputs.push(input), isPending: false };
+        },
+      },
+      restoreOptions: {
+        useQuery: (input: any, opts: any) => {
+          if (opts?.enabled) h.options.queries.push(input);
+          return opts?.enabled ? h.options : { data: undefined, isLoading: false, isError: false };
+        },
+      },
     },
   },
 }));
@@ -44,7 +68,16 @@ const PATIENT = "22222222-2222-4222-8222-222222222222";
 beforeEach(() => {
   h.invalidations.length = 0;
   h.expire.inputs.length = 0;
+  h.voidRestore.inputs.length = 0;
+  h.voidOnly.inputs.length = 0;
+  h.options.queries.length = 0;
+  h.options.data = undefined;
 });
+
+const unusedLatest = { authPeriod: 1, expired: true, laterPeriods: [2], canRestoreDirectly: false, historicalCapacity: 77,
+  voidLatest: { period: 2, eligible: true, blockers: [], canRestoreAfterVoid: true } };
+const inUseLatest = { ...unusedLatest, voidLatest: { period: 2, eligible: false, canRestoreAfterVoid: false,
+  blockers: [{ code: "has_visits", message: "Period 2 already has 3 recorded visits." }] } };
 afterEach(cleanup);
 
 describe("PeriodExpiryControl", () => {
@@ -91,14 +124,54 @@ describe("PeriodExpiryControl", () => {
     expect(h.expire.inputs).toEqual([{ patientId: PATIENT, authPeriod: 2, expired: false, reason: "Marked by mistake" }]);
   });
 
-  it("Restore is unavailable once a later period exists", () => {
-    render(<PeriodExpiryControl patientId={PATIENT} patientName="Synthetic Patient" period={1} expired authorized={16} completed={13} hasLaterPeriod />);
+  it("newer period in use: it is kept, the reasons are listed, and Add Missing Session is offered", () => {
+    h.options.data = inUseLatest;
+    const onAdd = vi.fn();
+    render(<PeriodExpiryControl patientId={PATIENT} patientName="Synthetic Patient" period={1} expired authorized={100} completed={23} hasLaterPeriod onAddMissingSession={onAdd} />);
+    fireEvent.click(screen.getByRole("button", { name: /restore period/i }));
+    expect(h.options.queries).toContainEqual({ patientId: PATIENT, authPeriod: 1 });
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/Period 2 is in use, so it is kept/);
+    expect(dialog.textContent).toMatch(/Period 2 already has 3 recorded visits/);
+    expect(dialog.textContent).toMatch(/77 of 100 session\(s\) can still be recorded/);
+    expect(within(dialog).queryByRole("button", { name: /void/i })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: /add missing session/i }));
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(h.expire.inputs).toHaveLength(0);
+    expect(h.voidRestore.inputs).toHaveLength(0);
+  });
+
+  it("newer period unused: explains the change, needs a reason, then voids it and restores in one request", () => {
+    h.options.data = unusedLatest;
+    render(<PeriodExpiryControl patientId={PATIENT} patientName="Synthetic Patient" period={1} expired authorized={100} completed={23} hasLaterPeriod />);
     fireEvent.click(screen.getByRole("button", { name: /restore period/i }));
     const dialog = screen.getByRole("alertdialog");
-    expect(dialog.textContent).toMatch(/can.t be restored because a newer/);
-    expect(screen.queryByLabelText(/reason for restoring/i)).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: /restore period/i })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /close/i }));
+    expect(dialog.textContent).toMatch(/Period 2 has no recorded visits, claim lines, holds/);
+    expect(dialog.textContent).toMatch(/Period 1 becomes the current period again with 77 of 100/);
+    expect(dialog.textContent).toMatch(/If either step fails, neither is saved/);
+    const both = within(dialog).getByRole("button", { name: /void period 2 and restore period 1/i }) as HTMLButtonElement;
+    expect(both.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/reason/i), { target: { value: " Period 2 approved twice " } });
+    fireEvent.click(both);
+    fireEvent.click(both); // single-flight
+    expect(h.voidRestore.inputs).toEqual([{ patientId: PATIENT, voidPeriod: 2, restorePeriod: 1, reason: "Period 2 approved twice" }]);
+    act(() => {
+      h.voidRestore.opts.onSettled();
+      h.voidRestore.opts.onSuccess({ voidedPeriod: 2, restoredPeriod: 1 });
+    });
+    expect(h.invalidations).toEqual(expect.arrayContaining([
+      ["listByPatient", { patientId: PATIENT }], ["authAlerts", undefined], ["restoreOptions", { patientId: PATIENT }],
+    ]));
+  });
+
+  it("newer period unused: Void only voids the newer period without restoring", () => {
+    h.options.data = unusedLatest;
+    render(<PeriodExpiryControl patientId={PATIENT} patientName="Synthetic Patient" period={1} expired authorized={100} completed={23} hasLaterPeriod />);
+    fireEvent.click(screen.getByRole("button", { name: /restore period/i }));
+    fireEvent.change(screen.getByLabelText(/reason/i), { target: { value: "duplicate" } });
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /void period 2 only/i }));
+    expect(h.voidOnly.inputs).toEqual([{ patientId: PATIENT, authPeriod: 2, reason: "duplicate" }]);
+    expect(h.voidRestore.inputs).toHaveLength(0);
     expect(h.expire.inputs).toHaveLength(0);
   });
 

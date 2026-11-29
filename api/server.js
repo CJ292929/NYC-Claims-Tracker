@@ -6271,6 +6271,270 @@ var HOLD_REASON_MAX = 500;
 import { z as z3 } from "zod";
 import { randomUUID } from "crypto";
 init_db();
+
+// server/periodCorrections.ts
+init_db();
+
+// shared/periodCorrections.ts
+function historicalCapacity(authorized, completed) {
+  return Math.max(0, authorized - completed);
+}
+function rowHoldsData(r) {
+  const newAuth = (r.newAuth ?? "").trim().toUpperCase();
+  return r.dateAshSubmitted != null || (r.authStatus ?? "none") !== "none" || newAuth !== "" && newAuth !== "NO" || r.totalInsuranceReimbursement != null || r.totalPatientDue != null || r.totalPatientPaid != null || r.assignmentOfBenefits != null || r.submissionStatus != null || (r.remarks ?? "").trim() !== "";
+}
+function voidBlockers(input) {
+  const { rows, period, claimCount, openDependents } = input;
+  const periods = Array.from(new Set(rows.map((r) => r.authPeriod))).sort((a, b) => a - b);
+  const latest = periods[periods.length - 1];
+  const own = rows.filter((r) => r.authPeriod === period);
+  const out = [];
+  if (own.length === 0) return [{ code: "not_latest", message: `Period ${period} was not found.` }];
+  if (period !== latest) out.push({ code: "not_latest", message: `Only the latest period can be voided. Period ${latest} is newer.` });
+  if (!periods.some((p) => p < period)) out.push({ code: "only_period", message: `Period ${period} is the patient's only authorization period.` });
+  if (own.some((r) => r.periodExpiredAt != null)) out.push({ code: "expired", message: `Period ${period} is marked Expired.` });
+  const dated = own.filter((r) => r.dateOfService != null).length;
+  if (dated > 0) out.push({ code: "has_visits", message: `Period ${period} already has ${dated} recorded visit${dated === 1 ? "" : "s"}.` });
+  if (claimCount > 0) out.push({ code: "has_claims", message: `${claimCount} claim line${claimCount === 1 ? " is" : "s are"} filed under Period ${period}.` });
+  const busy = own.filter((r) => r.dateOfService == null && rowHoldsData(r)).map((r) => r.sessionNumber ?? "?");
+  if (busy.length > 0) out.push({ code: "rows_hold_data", message: `Session${busy.length === 1 ? "" : "s"} ${busy.join(", ")} of Period ${period} hold recorded data (request date, status, notes or amounts).` });
+  if (openDependents) out.push({ code: "has_dependents", message: `Period ${period} has an open authorization hold or a pending EOB line.` });
+  return out;
+}
+function deriveRestoreOptions(input) {
+  const { rows, authPeriod } = input;
+  const own = rows.filter((r) => r.authPeriod === authPeriod);
+  const expired = own.some((r) => r.periodExpiredAt != null);
+  const laterPeriods = Array.from(new Set(rows.filter((r) => r.authPeriod > authPeriod).map((r) => r.authPeriod))).sort((a, b) => a - b);
+  const authorized = own.find((r) => r.sessionsAuthorized != null)?.sessionsAuthorized ?? 0;
+  const completed = own.filter((r) => r.dateOfService != null).length;
+  let voidLatest = null;
+  if (laterPeriods.length > 0) {
+    const latest = laterPeriods[laterPeriods.length - 1];
+    const blockers = voidBlockers({ rows, period: latest, claimCount: input.latestClaimCount, openDependents: input.latestOpenDependents });
+    voidLatest = {
+      period: latest,
+      eligible: blockers.length === 0,
+      blockers,
+      // Restoring after the void is only possible when this is the period right before it.
+      canRestoreAfterVoid: expired && laterPeriods.length === 1 && blockers.length === 0
+    };
+  }
+  return {
+    authPeriod,
+    expired,
+    laterPeriods,
+    canRestoreDirectly: expired && laterPeriods.length === 0,
+    voidLatest,
+    historicalCapacity: historicalCapacity(authorized, completed)
+  };
+}
+function newYorkDate(value) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(value));
+}
+function factsByPeriod(rows) {
+  const map = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const f = map.get(r.authPeriod) ?? { authorized: 0, dated: [], cutoff: null };
+    if (r.sessionsAuthorized != null && f.authorized === 0) f.authorized = r.sessionsAuthorized;
+    if (r.dateOfService) f.dated.push(r.dateOfService);
+    if (r.periodExpiredAt && !f.cutoff) f.cutoff = newYorkDate(r.periodExpiredAt);
+    map.set(r.authPeriod, f);
+  }
+  return map;
+}
+function eligibility(facts, period, date, today) {
+  const f = facts.get(period);
+  if (!f) return { reason: "period_not_found", message: `Authorization Period ${period} has no sessions for this patient.` };
+  if (date > today) return { reason: "future", message: `${date} is in the future.` };
+  if (f.cutoff && date > f.cutoff) return { reason: "after_expiry", message: `${date} is after Period ${period} expired (${f.cutoff}).` };
+  for (const [q, g] of Array.from(facts.entries())) {
+    if (q < period && g.dated.some((d) => d >= date)) return { reason: "outside_period_dates", message: `${date} is on or before a visit already recorded in earlier Period ${q}.` };
+    if (q > period && g.dated.some((d) => d <= date)) return { reason: "outside_period_dates", message: `${date} is on or after a visit already recorded in later Period ${q}.` };
+  }
+  if (f.dated.length >= f.authorized) return { reason: "period_full", message: `All ${f.authorized} authorized sessions of Period ${period} already have a date of service.` };
+  return null;
+}
+function planSessionSync(rows, items, today) {
+  const merged = /* @__PURE__ */ new Map();
+  for (const it of items) {
+    const key2 = `${it.authPeriod}|${it.dateOfService}`;
+    const prev = merged.get(key2);
+    merged.set(key2, prev ? { ...prev, explicit: prev.explicit || it.explicit } : { ...it });
+  }
+  const working = rows.map((r) => ({ ...r }));
+  const out = [];
+  const ordered = Array.from(merged.values()).sort((a, b) => a.dateOfService.localeCompare(b.dateOfService) || a.authPeriod - b.authPeriod);
+  for (const item of ordered) {
+    const { authPeriod: p, dateOfService: d } = item;
+    const recorded = working.filter((r) => r.dateOfService === d);
+    const same = recorded.find((r) => r.authPeriod === p);
+    if (same) {
+      out.push({ item, decision: { kind: "linked", sessionNumber: same.sessionNumber } });
+      continue;
+    }
+    if (recorded.length > 0) {
+      const o = recorded[0];
+      out.push({ item, decision: {
+        kind: "not_synced",
+        reason: "recorded_in_other_period",
+        message: `${d} is already recorded as Period ${o.authPeriod}, Session ${o.sessionNumber ?? "?"}, but this claim line is filed under Period ${p}.`
+      } });
+      continue;
+    }
+    const facts = factsByPeriod(working);
+    const fail = eligibility(facts, p, d, today);
+    if (fail) {
+      out.push({ item, decision: { kind: "not_synced", ...fail } });
+      continue;
+    }
+    if (!item.explicit) {
+      const others = Array.from(facts.keys()).filter((q) => q !== p && eligibility(facts, q, d, today) === null).sort((a, b) => a - b);
+      if (others.length > 0) {
+        out.push({ item, decision: {
+          kind: "not_synced",
+          reason: "ambiguous",
+          message: `${d} could belong to Period ${p} or Period ${others.join(" or ")}. Use Add Missing Session on the right period.`
+        } });
+        continue;
+      }
+    }
+    out.push({ item, decision: { kind: "record" } });
+    const expiredAt = working.find((r) => r.authPeriod === p && r.periodExpiredAt)?.periodExpiredAt ?? null;
+    working.push({ authPeriod: p, dateOfService: d, sessionNumber: null, sessionsAuthorized: null, periodExpiredAt: expiredAt });
+  }
+  return out;
+}
+
+// server/periodCorrections.ts
+async function sb() {
+  return (await Promise.resolve().then(() => (init_supabase(), supabase_exports))).supabase;
+}
+function toRow(r) {
+  return {
+    authPeriod: r.auth_period ?? 1,
+    sessionNumber: r.session_number ?? null,
+    sessionsAuthorized: r.sessions_authorized ?? null,
+    dateOfService: r.date_of_service ? String(r.date_of_service).slice(0, 10) : null,
+    periodExpiredAt: r.period_expired_at ?? null,
+    dateAshSubmitted: r.date_ash_submitted ?? null,
+    authStatus: r.auth_status ?? null,
+    newAuth: r.new_auth ?? null,
+    totalInsuranceReimbursement: r.total_insurance_reimbursement ?? null,
+    totalPatientDue: r.total_patient_due ?? null,
+    totalPatientPaid: r.total_patient_paid ?? null,
+    assignmentOfBenefits: r.assignment_of_benefits ?? null,
+    submissionStatus: r.submission_status ?? null,
+    remarks: r.remarks ?? null
+  };
+}
+async function loadRows(patientId) {
+  const { data, error } = await (await sb()).from("visit_records").select("auth_period, session_number, sessions_authorized, date_of_service, period_expired_at, date_ash_submitted, auth_status, new_auth, total_insurance_reimbursement, total_patient_due, total_patient_paid, assignment_of_benefits, submission_status, remarks").eq("patient_id", patientId);
+  if (error) throw error;
+  return (data ?? []).map(toRow);
+}
+async function countClaims(patientId, authPeriod) {
+  const { count, error } = await (await sb()).from("claims_records").select("id", { count: "exact", head: true }).eq("patient_id", patientId).eq("auth_period", authPeriod);
+  if (error) throw error;
+  return count ?? 0;
+}
+async function hasOpenDependents(patientId, authPeriod) {
+  const holds = await (await sb()).from("authorization_request_holds").select("id", { count: "exact", head: true }).eq("patient_id", patientId).eq("auth_period", authPeriod).is("released_at", null);
+  if (holds.error) throw holds.error;
+  if ((holds.count ?? 0) > 0) return true;
+  const eob = await (await sb()).from("pending_eob_lines").select("target").eq("patient_id", patientId).eq("status", "pending");
+  if (eob.error) throw eob.error;
+  return (eob.data ?? []).some((r) => Number(r.target?.auth_period) === authPeriod);
+}
+async function getRestoreOptions(patientId, authPeriod) {
+  const rows = await loadRows(patientId);
+  if (!rows.some((r) => r.authPeriod === authPeriod)) return null;
+  const latest = Math.max(...rows.map((r) => r.authPeriod));
+  const later = latest > authPeriod;
+  const [latestClaimCount, latestOpenDependents] = later ? await Promise.all([countClaims(patientId, latest), hasOpenDependents(patientId, latest)]) : [0, false];
+  return deriveRestoreOptions({ rows, authPeriod, latestClaimCount, latestOpenDependents });
+}
+async function voidAuthPeriod(patientId, authPeriod, reason, actor) {
+  const { data, error } = await (await sb()).rpc("void_auth_period_with_audit", {
+    p_patient_id: patientId,
+    p_auth_period: authPeriod,
+    p_reason: reason,
+    p_actor_id: actor.actorId,
+    p_actor_type: actor.actorType,
+    p_actor_display: actor.actorDisplay
+  });
+  if (error) throw error;
+  const out = data;
+  return { voidedPeriod: out.voided_period, removedRows: out.removed_rows, latestPeriod: out.latest_period, patientFields: out.patient_fields ?? "no_snapshot" };
+}
+async function voidPeriodAndRestore(patientId, voidPeriod, restorePeriod, reason, actor) {
+  const { data, error } = await (await sb()).rpc("void_period_and_restore_with_audit", {
+    p_patient_id: patientId,
+    p_void_period: voidPeriod,
+    p_restore_period: restorePeriod,
+    p_reason: reason,
+    p_actor_id: actor.actorId,
+    p_actor_type: actor.actorType,
+    p_actor_display: actor.actorDisplay
+  });
+  if (error) throw error;
+  const out = data;
+  return { voidedPeriod: out.voided_period, removedRows: out.removed_rows, restoredPeriod: out.restored_period, restoredRows: out.restored_rows, patientFields: out.patient_fields ?? "no_snapshot" };
+}
+function rpcRefusal(err, item) {
+  const e = err;
+  const base = { authPeriod: item.authPeriod, dateOfService: item.dateOfService, status: "not_synced" };
+  switch (e?.code) {
+    case "P0061": {
+      const [p, s] = (e.details ?? "").split(":");
+      if (Number(p) === item.authPeriod) return { authPeriod: item.authPeriod, dateOfService: item.dateOfService, status: "linked", sessionNumber: s ? Number(s) : null, message: `Linked to Period ${p}, Session ${s || "?"}.` };
+      return { ...base, reason: "recorded_in_other_period", message: `${item.dateOfService} is already recorded as Period ${p}, Session ${s || "?"}, but this claim line is filed under Period ${item.authPeriod}.` };
+    }
+    case "P0062":
+      return { ...base, reason: "period_full", message: `All authorized sessions of Period ${item.authPeriod} already have a date of service.` };
+    case "P0036":
+      return { ...base, reason: "after_expiry", message: `${item.dateOfService} is after Period ${item.authPeriod} expired.` };
+    case "P0060":
+      return { ...base, reason: "future", message: `${item.dateOfService} is in the future.` };
+    case "P0034":
+      return { ...base, reason: "period_not_found", message: `Authorization Period ${item.authPeriod} has no sessions for this patient.` };
+    default:
+      console.error("[SessionSync] record failed:", err);
+      return { ...base, reason: "error", message: `Could not record ${item.dateOfService}. Nothing was changed for it; retry the sync.` };
+  }
+}
+async function syncClaimSessions(patientId, items, actor) {
+  const valid = items.filter((i) => /^\d{4}-\d{2}-\d{2}$/.test(i.dateOfService) && Number.isInteger(i.authPeriod) && i.authPeriod >= 1);
+  if (valid.length === 0) return [];
+  const rows = await loadRows(patientId);
+  const plan = planSessionSync(rows, valid, newYorkDate(Date.now()));
+  const results = [];
+  for (const { item, decision } of plan) {
+    if (decision.kind === "linked") {
+      results.push({ authPeriod: item.authPeriod, dateOfService: item.dateOfService, status: "linked", sessionNumber: decision.sessionNumber, message: `Linked to Period ${item.authPeriod}, Session ${decision.sessionNumber ?? "?"}.` });
+    } else if (decision.kind === "not_synced") {
+      results.push({ authPeriod: item.authPeriod, dateOfService: item.dateOfService, status: "not_synced", reason: decision.reason, message: decision.message });
+    } else {
+      try {
+        const out = await addMissingSession(patientId, item.authPeriod, item.dateOfService, actor);
+        results.push({ authPeriod: item.authPeriod, dateOfService: item.dateOfService, status: "recorded", sessionNumber: out.sessionNumber, message: `Recorded as Period ${item.authPeriod}, Session ${out.sessionNumber ?? "?"}.` });
+      } catch (err) {
+        results.push(rpcRefusal(err, item));
+      }
+    }
+  }
+  return results;
+}
+async function syncSavedClaimSessions(patientId, authPeriod, claimIds, actor) {
+  let query = (await sb()).from("claims_records").select("id, auth_period, date_of_service").eq("patient_id", patientId).eq("auth_period", authPeriod).not("date_of_service", "is", null);
+  if (claimIds && claimIds.length > 0) query = query.in("id", claimIds);
+  const { data, error } = await query;
+  if (error) throw error;
+  const items = (data ?? []).map((r) => ({ authPeriod: r.auth_period, dateOfService: String(r.date_of_service).slice(0, 10), explicit: false }));
+  return syncClaimSessions(patientId, items, actor);
+}
+
+// server/claimImport.ts
 var isoDate = z3.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 var key = z3.string().regex(CLAIM_IMPORT_KEY_RE);
 var money = z3.number().finite().min(-1e7).max(1e7).nullable();
@@ -6872,6 +7136,7 @@ async function commitClaimImport(input, actor, hints = {}) {
         continue;
       }
     }
+    let sessionSync;
     if (input.kind === "cms1500") {
       const visits = await listPatientVisitPeriodDates(patientId);
       const allowedPeriods = periodOptionsFor(visits);
@@ -6882,6 +7147,7 @@ async function commitClaimImport(input, actor, hints = {}) {
         const documentId = await findClaimImportDocumentId("cms1500", input.document.sha256);
         if (documentId) savedInDocument = await listClaimLinesForDocument(documentId);
       }
+      const syncCandidates = /* @__PURE__ */ new Map();
       for (const line of g.lines) {
         const d = line.decision;
         if (d.action === "skip") {
@@ -6912,9 +7178,11 @@ async function commitClaimImport(input, actor, hints = {}) {
           continue;
         }
         let authPeriod = null;
+        let periodFromDatesOrStaff = d.action === "associate";
         if (d.action !== "associate") {
           const requested = d.authPeriod ?? (d.periodSource === "context" ? input.contextAuthPeriod ?? null : null);
           const resolution = linePeriod(visits, line.sourceLineKey, line.dateOfService, hints);
+          periodFromDatesOrStaff = resolution.status === "resolved" || d.periodSource === "selected";
           if (requested == null) {
             authPeriod = resolution.status === "resolved" ? resolution.authPeriod : null;
           } else {
@@ -6926,6 +7194,7 @@ async function commitClaimImport(input, actor, hints = {}) {
             authPeriod = decided.authPeriod;
           }
         }
+        syncCandidates.set(line.sourceLineKey, { dateOfService: line.dateOfService, explicit: periodFromDatesOrStaff });
         lineResults.push(await writeLine(line.sourceLineKey, () => commitCms1500Line({
           patientId,
           authPeriod,
@@ -6948,6 +7217,21 @@ async function commitClaimImport(input, actor, hints = {}) {
           actor,
           importBatchId
         })));
+      }
+      const items = [];
+      for (const r of lineResults) {
+        const c = syncCandidates.get(r.sourceLineKey);
+        if (c && (r.status === "saved" || r.status === "unchanged") && r.authPeriod != null) {
+          items.push({ authPeriod: r.authPeriod, dateOfService: c.dateOfService, explicit: c.explicit });
+        }
+      }
+      if (items.length > 0) {
+        try {
+          sessionSync = await syncClaimSessions(patientId, items, actor);
+        } catch (err) {
+          console.error("[ClaimImport] session sync failed:", err);
+          sessionSync = items.map((i) => ({ ...i, status: "not_synced", reason: "error", message: "The claim line was saved, but its session could not be synced. Use Sync Sessions to retry." }));
+        }
       }
     } else {
       const g = group;
@@ -7021,7 +7305,7 @@ async function commitClaimImport(input, actor, hints = {}) {
         }));
       }
     }
-    results.push({ groupKey: group.groupKey, patientId, patientOutcome, lines: lineResults });
+    results.push({ groupKey: group.groupKey, patientId, patientOutcome, lines: lineResults, ...sessionSync ? { sessionSync } : {} });
   }
   return { importBatchId, groups: results };
 }
@@ -7734,6 +8018,7 @@ async function commitClaimCsvImport(input, actor) {
     let committed = [];
     let patientId = null;
     let patientOutcome = null;
+    let sessionSync;
     if (present.length > 0) {
       const request = importCommitInput.parse({
         kind: input.kind,
@@ -7759,12 +8044,14 @@ async function commitClaimCsvImport(input, actor) {
       committed = r.groups[0].lines;
       patientId = r.groups[0].patientId;
       patientOutcome = r.groups[0].patientOutcome ?? null;
+      sessionSync = r.groups[0].sessionSync;
     }
     results.push({
       groupKey: g.groupKey,
       patientId,
       patientOutcome,
-      lines: [...committed, ...missing.map((k) => notInFile(k, "This line is not in the file any more."))]
+      lines: [...committed, ...missing.map((k) => notInFile(k, "This line is not in the file any more."))],
+      ...sessionSync ? { sessionSync } : {}
     });
   }
   return { importBatchId, groups: results };
@@ -8316,6 +8603,40 @@ function toAddMissingSessionError(e, authPeriod) {
       return new TRPCError3({ code: "CONFLICT", message: `All ${err.details ?? ""} authorized sessions of Period ${authPeriod} already have a date of service, so another visit can't be added without exceeding the authorization. Nothing was changed.` });
     case "22023":
       return new TRPCError3({ code: "BAD_REQUEST", message: "Enter a complete, valid date of service." });
+    default:
+      return e;
+  }
+}
+function toVoidPeriodError(e, voidPeriod, restorePeriod) {
+  const err = e;
+  const kept = restorePeriod != null ? ` Nothing was changed: Period ${voidPeriod} is kept and Period ${restorePeriod} stays expired.` : " Nothing was changed.";
+  switch (err?.code) {
+    case "P0020":
+      return new TRPCError3({ code: "NOT_FOUND", message: "Patient not found" });
+    case "P0034":
+      return new TRPCError3({ code: "NOT_FOUND", message: "That authorization period was not found for this patient." });
+    case "P0070":
+      return new TRPCError3({ code: "CONFLICT", message: `Only the latest period can be voided; Period ${err.details ?? "?"} is newer.${kept}` });
+    case "P0071":
+      return new TRPCError3({ code: "CONFLICT", message: `Period ${voidPeriod} is the patient's only authorization period, so it can't be voided.${kept}` });
+    case "P0072":
+      return new TRPCError3({ code: "CONFLICT", message: `Period ${voidPeriod} is in use: it has ${err.details ?? "some"} recorded visit(s).${kept}` });
+    case "P0073":
+      return new TRPCError3({ code: "CONFLICT", message: `Period ${voidPeriod} is in use: ${err.details ?? "some"} claim line(s) are filed under it.${kept}` });
+    case "P0074":
+      return new TRPCError3({ code: "CONFLICT", message: `Period ${voidPeriod} is in use: session(s) ${err.details ?? ""} hold recorded data.${kept}` });
+    case "P0075":
+      return new TRPCError3({ code: "CONFLICT", message: `Period ${voidPeriod} is marked Expired, so it can't be voided.${kept}` });
+    case "P0076":
+      return new TRPCError3({ code: "CONFLICT", message: `Period ${voidPeriod} has an open authorization hold or pending EOB line.${kept}` });
+    case "P0077":
+      return new TRPCError3({ code: "CONFLICT", message: `Period ${restorePeriod ?? "?"} is not expired, so there is nothing to restore.${kept}` });
+    case "P0078":
+      return new TRPCError3({ code: "CONFLICT", message: `Period ${restorePeriod ?? "?"} is not the period right before Period ${voidPeriod}.${kept}` });
+    case "P0037":
+      return new TRPCError3({ code: "CONFLICT", message: `A newer authorization period still exists.${kept}` });
+    case "22023":
+      return new TRPCError3({ code: "BAD_REQUEST", message: "A reason (500 characters or fewer) is required." });
     default:
       return e;
   }
@@ -9222,6 +9543,37 @@ var appRouter = router({
         throw toAddMissingSessionError(err, input.authPeriod);
       }
     }),
+    // What Restore Period can do for one period: restore directly, or void a
+    // mistaken, unused latest period (alone or together with the restore).
+    // Read-only; the write RPCs re-check everything under the patient lock.
+    restoreOptions: normalProtectedProcedure.input(z7.object({ patientId: z7.string().uuid(), authPeriod: z7.number().int().min(1) })).query(async ({ input }) => {
+      const out = await getRestoreOptions(input.patientId, input.authPeriod);
+      if (!out) throw new TRPCError3({ code: "NOT_FOUND", message: "Authorization period not found for this patient" });
+      return out;
+    }),
+    // Void the latest period when it was created by mistake and never used.
+    // Its rows are removed with a full audit snapshot; no other period changes.
+    voidPeriod: normalProtectedProcedure.input(z7.object({ patientId: z7.string().uuid(), authPeriod: z7.number().int().min(1), reason: z7.string().trim().min(1).max(500) })).mutation(async ({ input, ctx }) => {
+      try {
+        return await voidAuthPeriod(input.patientId, input.authPeriod, input.reason, getActorContext(ctx.user));
+      } catch (err) {
+        throw toVoidPeriodError(err, input.authPeriod);
+      }
+    }),
+    // Atomic: void the mistaken latest period AND restore the expired period
+    // right before it. Either both happen or neither does.
+    voidPeriodAndRestore: normalProtectedProcedure.input(z7.object({
+      patientId: z7.string().uuid(),
+      voidPeriod: z7.number().int().min(2),
+      restorePeriod: z7.number().int().min(1),
+      reason: z7.string().trim().min(1).max(500)
+    }).refine((v) => v.restorePeriod < v.voidPeriod, { message: "The restored period must be older than the voided one", path: ["restorePeriod"] })).mutation(async ({ input, ctx }) => {
+      try {
+        return await voidPeriodAndRestore(input.patientId, input.voidPeriod, input.restorePeriod, input.reason, getActorContext(ctx.user));
+      } catch (err) {
+        throw toVoidPeriodError(err, input.voidPeriod, input.restorePeriod);
+      }
+    }),
     historyForPatient: normalProtectedProcedure.input(z7.object({ patientId: z7.string().uuid() })).query(async ({ ctx, input }) => {
       return redactAuditRows(await listHistoryForEntity("visit_record", input.patientId), canAccessClaims(ctx.user));
     })
@@ -9287,7 +9639,21 @@ var appRouter = router({
         referenceNo: input.referenceNo ?? null,
         lmn: input.lmn ?? null
       }, getActorContext(ctx.user));
-      return { success: true, claimId };
+      let sessionSync = [];
+      if (input.dateOfService && isCalendarDate(input.dateOfService.slice(0, 10))) {
+        try {
+          sessionSync = await syncClaimSessions(input.patientId, [{ authPeriod: input.authPeriod, dateOfService: input.dateOfService.slice(0, 10), explicit: false }], getActorContext(ctx.user));
+        } catch (err) {
+          console.error("[claims.create] session sync failed:", err);
+          sessionSync = [{ authPeriod: input.authPeriod, dateOfService: input.dateOfService.slice(0, 10), status: "not_synced", reason: "error", message: "The claim was saved, but its session could not be synced. Use Sync Sessions to retry." }];
+        }
+      }
+      return { success: true, claimId, sessionSync };
+    }),
+    // Retry the session sync for claims already saved in one period (no
+    // re-upload, no new claim lines). Optional claimIds narrow it further.
+    syncSessions: claimsAccessProcedure.input(z7.object({ patientId: z7.string().uuid(), authPeriod: z7.number().int().min(1), claimIds: z7.array(z7.string().uuid()).max(500).optional() })).mutation(async ({ input, ctx }) => {
+      return { results: await syncSavedClaimSessions(input.patientId, input.authPeriod, input.claimIds ?? null, getActorContext(ctx.user)) };
     }),
     update: claimsAccessProcedure.input(z7.object({
       id: z7.string().uuid(),

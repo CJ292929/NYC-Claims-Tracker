@@ -42,6 +42,14 @@ export interface ApproveTarget {
 
 const today = () => new Date().toISOString().split('T')[0];
 
+/** Voiding a period also undoes what its approval wrote to the patient's Auth Date,
+ * Auth Valid Until and insurance, unless that approval predates the snapshot or a field was edited since. */
+export function patientFieldsNote(outcome: 'restored' | 'partially_restored' | 'no_snapshot' | undefined): string {
+  if (outcome === 'restored') return ' Auth Date, Auth Valid Until and insurance are back to their earlier values.';
+  if (outcome === 'partially_restored') return ' Fields edited after that approval were kept — check Auth Date, Auth Valid Until and insurance.';
+  return ' Check the patient\x27s Auth Date, Auth Valid Until and insurance: they may still show the voided approval.';
+}
+
 /** Refreshes everything an authorization change can move: alerts, the patient's sessions and totals, completion, the patient list. */
 export function useRefreshAfterAuthorizationChange() {
   const utils = trpc.useUtils();
@@ -331,8 +339,15 @@ export function ApproveAuthorizationDialog({ target, onClose }: { target: Approv
  * inferred from dates or a zero balance. Expiry is a period-level mark: it
  * never rewrites any session's authorization status, so Restore has nothing
  * to guess — it only removes the mark, after the user reviews the effect and
- * gives a reason. Restore is unavailable once a later period exists. Every
- * change is audited (who, when, counts, reason).
+ * gives a reason. Every change is audited (who, when, counts, reason).
+ *
+ * When a newer period exists, Restore asks the server (visits.restoreOptions)
+ * what is possible instead of dead-ending:
+ *   - the newer period is the latest, unused one (no visits, claims, holds or
+ *     recorded data): offer "Void Period N and restore Period M" (one atomic
+ *     write) and "Void Period N only";
+ *   - the newer period is in use: keep it, say why, and point to Add Missing
+ *     Session when this period can still take past visits.
  */
 export function PeriodExpiryControl({
   patientId,
@@ -345,6 +360,7 @@ export function PeriodExpiryControl({
   className = '',
   open: controlledOpen,
   onOpenChange,
+  onAddMissingSession,
 }: {
   patientId: string;
   patientName: string;
@@ -358,8 +374,17 @@ export function PeriodExpiryControl({
    *  Auth Status dropdown) open this same confirmation instead of a copy. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Opens this period's Add Missing Session dialog (previous periods only). */
+  onAddMissingSession?: () => void;
 }) {
-  const refresh = useRefreshAfterAuthorizationChange();
+  const refreshAuth = useRefreshAfterAuthorizationChange();
+  const utils = trpc.useUtils();
+  const refresh = (pid: string) => {
+    refreshAuth(pid);
+    void utils.visits.restoreOptions.invalidate({ patientId: pid });
+    void utils.visits.historyForPatient.invalidate({ patientId: pid });
+    void utils.claims.getByPatientAndPeriod.invalidate();
+  };
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
   const setOpen = (next: boolean) => {
@@ -368,28 +393,121 @@ export function PeriodExpiryControl({
   };
   const [reason, setReason] = useState('');
   const guard = useRef(createSingleFlightGuard());
+  const done = (message: string) => {
+    toast.success(message);
+    setOpen(false);
+    setReason('');
+    refresh(patientId);
+  };
+  const onError = (err: { message?: string }) => {
+    toast.error(err.message || 'Failed to update authorization period');
+    void utils.visits.restoreOptions.invalidate({ patientId });
+  };
   const mutation = trpc.visits.setPeriodExpired.useMutation({
     onSettled: () => guard.current.exit(),
-    onSuccess: (_data, vars) => {
-      toast.success(vars.expired
-        ? `Authorization Period ${vars.authPeriod} marked Expired`
-        : `Authorization Period ${vars.authPeriod} restored`);
-      setOpen(false);
-      setReason('');
-      refresh(vars.patientId);
-    },
-    onError: (err) => toast.error(err.message || 'Failed to update authorization period'),
+    onSuccess: (_data, vars) => done(vars.expired
+      ? `Authorization Period ${vars.authPeriod} marked Expired`
+      : `Authorization Period ${vars.authPeriod} restored`),
+    onError,
   });
+  const voidAndRestore = trpc.visits.voidPeriodAndRestore.useMutation({
+    onSettled: () => guard.current.exit(),
+    onSuccess: (out) => done(`Period ${out.voidedPeriod} voided and Period ${out.restoredPeriod} restored.${patientFieldsNote(out.patientFields)}`),
+    onError,
+  });
+  const voidOnly = trpc.visits.voidPeriod.useMutation({
+    onSettled: () => guard.current.exit(),
+    onSuccess: (out) => done(`Period ${out.voidedPeriod} voided. Period ${period} is unchanged.${patientFieldsNote(out.patientFields)}`),
+    onError,
+  });
+  const pending = mutation.isPending || voidAndRestore.isPending || voidOnly.isPending;
+
+  const restoreBlocked = expired && hasLaterPeriod;
+  const options = trpc.visits.restoreOptions.useQuery(
+    { patientId, authPeriod: period },
+    { enabled: open && restoreBlocked, staleTime: 0, refetchOnWindowFocus: false },
+  );
+  const opts = options.data;
+  const voidLatest = opts?.voidLatest ?? null;
   const unused = Math.max(0, authorized - completed);
   const trimmedReason = reason.trim();
-  const restoreBlocked = expired && hasLaterPeriod;
-  const canConfirm = !mutation.isPending && !restoreBlocked && (!expired || trimmedReason.length > 0);
+  const canConfirm = !pending && !restoreBlocked && (!expired || trimmedReason.length > 0);
+  const canVoid = !pending && !!voidLatest?.eligible && trimmedReason.length > 0;
+  const showReason = expired && (!restoreBlocked || !!voidLatest?.eligible);
+  const canAddMissing = restoreBlocked && !voidLatest?.eligible && !!opts && opts.historicalCapacity > 0 && !!onAddMissingSession;
 
   const confirm = () => {
     if (!canConfirm || !guard.current.tryEnter()) return;
     mutation.mutate(expired
       ? { patientId, authPeriod: period, expired: false, reason: trimmedReason }
       : { patientId, authPeriod: period, expired: true });
+  };
+  const confirmVoidAndRestore = () => {
+    if (!canVoid || !voidLatest?.canRestoreAfterVoid || !guard.current.tryEnter()) return;
+    voidAndRestore.mutate({ patientId, voidPeriod: voidLatest.period, restorePeriod: period, reason: trimmedReason });
+  };
+  const confirmVoidOnly = () => {
+    if (!canVoid || !voidLatest || !guard.current.tryEnter()) return;
+    voidOnly.mutate({ patientId, authPeriod: voidLatest.period, reason: trimmedReason });
+  };
+
+  const blockedBody = () => {
+    if (options.isLoading) {
+      return <p className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Checking Period {period} and the newer period…</p>;
+    }
+    if (options.isError || !opts) {
+      return <p>Couldn&apos;t check whether Period {period} can be restored. Close and try again. Nothing was changed.</p>;
+    }
+    if (voidLatest?.eligible) {
+      return (
+        <>
+          <p>
+            Period {period} for <strong>{patientName}</strong> can&apos;t be restored while Period {voidLatest.period} exists.
+            Period {voidLatest.period} has no recorded visits, claim lines, holds or other recorded activity, so if it was
+            created by mistake it can be voided.
+          </p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>
+              Void: Period {voidLatest.period}&apos;s empty session rows are removed. A full copy stays in the audit
+              history, and a replacement can be created later through Approve Authorization as usual.
+            </li>
+            {voidLatest.canRestoreAfterVoid && (
+              <li>
+                Void and restore: in one step, Period {period} becomes the current period again with{' '}
+                <strong>{unused}</strong> of {authorized} session(s) available. If either step fails, neither is saved.
+              </li>
+            )}
+            <li>No visit, claim or amount moves between periods.</li>
+          </ul>
+          {!voidLatest.canRestoreAfterVoid && (
+            <p>
+              Period {period} can&apos;t be restored even after the void, because it isn&apos;t the period right before
+              Period {voidLatest.period}.
+            </p>
+          )}
+        </>
+      );
+    }
+    return (
+      <>
+        <p>
+          Period {period} for <strong>{patientName}</strong> can&apos;t be restored because
+          {voidLatest ? <> Period {voidLatest.period} is in use, so it is kept:</> : ' a newer authorization period exists.'}
+        </p>
+        {voidLatest && voidLatest.blockers.length > 0 && (
+          <ul className="list-disc pl-5 space-y-1">
+            {voidLatest.blockers.map(b => <li key={b.code}>{b.message}</li>)}
+          </ul>
+        )}
+        <p>Period {period} stays expired.</p>
+        {canAddMissing && (
+          <p>
+            To record a visit that already happened in Period {period}, use <strong>Add Missing Session</strong>
+            {' '}({opts.historicalCapacity} of {authorized} session(s) can still be recorded). It doesn&apos;t restore the period.
+          </p>
+        )}
+      </>
+    );
   };
 
   return (
@@ -404,8 +522,8 @@ export function PeriodExpiryControl({
         {expired ? <RotateCcw className="w-4 h-4" /> : <CalendarX className="w-4 h-4" />}
         {expired ? 'Restore Period' : 'Mark Expired'}
       </Button>
-      <AlertDialog open={open} onOpenChange={(next) => { if (!mutation.isPending) { setOpen(next); if (!next) setReason(''); } }}>
-        <AlertDialogContent>
+      <AlertDialog open={open} onOpenChange={(next) => { if (!pending) { setOpen(next); if (!next) setReason(''); } }}>
+        <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>
               {expired ? `Restore Authorization Period ${period}?` : `Mark Authorization Period ${period} Expired?`}
@@ -413,12 +531,7 @@ export function PeriodExpiryControl({
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-sm text-muted-foreground">
                 {expired ? (
-                  restoreBlocked ? (
-                    <p>
-                      Period {period} for <strong>{patientName}</strong> can&apos;t be restored because a newer
-                      authorization period already exists. It stays expired.
-                    </p>
-                  ) : (
+                  restoreBlocked ? blockedBody() : (
                     <>
                       <p>
                         Removes the Expired mark from Period {period} for <strong>{patientName}</strong>.
@@ -454,21 +567,42 @@ export function PeriodExpiryControl({
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {expired && !restoreBlocked && (
+          {showReason && (
             <div className="space-y-1.5">
-              <Label htmlFor={`restore-reason-${period}`}>Reason for restoring (required)</Label>
+              <Label htmlFor={`restore-reason-${period}`}>
+                {restoreBlocked ? 'Reason (required)' : 'Reason for restoring (required)'}
+              </Label>
               <Textarea
                 id={`restore-reason-${period}`}
                 value={reason}
                 maxLength={500}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="e.g. Marked expired by mistake — payer confirmed authorization is still valid"
-                disabled={mutation.isPending}
+                placeholder={restoreBlocked
+                  ? `e.g. Period ${voidLatest?.period ?? ''} was created by mistake; Period ${period} is still valid`
+                  : 'e.g. Marked expired by mistake — payer confirmed authorization is still valid'}
+                disabled={pending}
               />
             </div>
           )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={mutation.isPending}>{restoreBlocked ? 'Close' : 'Cancel'}</AlertDialogCancel>
+          <AlertDialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:flex-wrap">
+            <AlertDialogCancel disabled={pending}>{restoreBlocked && !voidLatest?.eligible ? 'Close' : 'Cancel'}</AlertDialogCancel>
+            {canAddMissing && (
+              <Button type="button" variant="outline" onClick={() => { setOpen(false); onAddMissingSession!(); }}>
+                Add Missing Session
+              </Button>
+            )}
+            {restoreBlocked && voidLatest?.eligible && (
+              <Button type="button" variant="outline" disabled={!canVoid} onClick={confirmVoidOnly}>
+                {voidOnly.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+                Void Period {voidLatest.period} only
+              </Button>
+            )}
+            {restoreBlocked && voidLatest?.eligible && voidLatest.canRestoreAfterVoid && (
+              <Button type="button" disabled={!canVoid} onClick={confirmVoidAndRestore}>
+                {voidAndRestore.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+                Void Period {voidLatest.period} and restore Period {period}
+              </Button>
+            )}
             {!restoreBlocked && (
               <AlertDialogAction
                 disabled={!canConfirm}
