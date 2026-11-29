@@ -241,6 +241,12 @@ DECLARE
   v_ids uuid[];
   v_n integer;
   v_blocked text;
+  v_snap_before jsonb;
+  v_snap_after jsonb;
+  v_patient_now jsonb;
+  v_patient_new jsonb;
+  v_patient_kept text[];
+  v_patient_fields text;
 BEGIN
   IF p_auth_period IS NULL OR p_auth_period < 1 THEN
     RAISE EXCEPTION 'invalid_void_input' USING ERRCODE = '22023';
@@ -329,18 +335,61 @@ BEGIN
 
   DELETE FROM public.visit_records WHERE patient_id = p_patient_id AND auth_period = p_auth_period;
 
+  -- The approval that created this period also overwrote the patient's
+  -- current-authorization fields (auth date, valid-until, insurance). Put each
+  -- one back to its pre-approval value, but only while it still holds exactly
+  -- what that approval wrote: a later manual edit is kept, never reverted.
+  -- Approvals recorded before this migration have no snapshot; those fields
+  -- are left unchanged and reported as no_snapshot so staff can review them.
+  SELECT before_data -> 'patient', after_data -> 'patient'
+    INTO v_snap_before, v_snap_after
+  FROM public.audit_logs
+  WHERE patient_id = p_patient_id AND action = 'AUTHORIZATION_APPROVED'
+    AND after_data ->> 'new_auth_period' = p_auth_period::text
+  ORDER BY created_at DESC, id DESC
+  LIMIT 1;
+
+  SELECT jsonb_build_object('auth_date', auth_date, 'auth_valid_until', auth_valid_until, 'insurance', insurance)
+    INTO v_patient_now FROM public.patients WHERE id = p_patient_id;
+
+  IF v_snap_before IS NULL OR v_snap_after IS NULL THEN
+    v_patient_fields := 'no_snapshot';
+    v_patient_new := v_patient_now;
+  ELSE
+    UPDATE public.patients SET
+      auth_date = CASE WHEN v_patient_now -> 'auth_date' IS NOT DISTINCT FROM v_snap_after -> 'auth_date'
+                       THEN (v_snap_before ->> 'auth_date')::date ELSE auth_date END,
+      auth_valid_until = CASE WHEN v_patient_now -> 'auth_valid_until' IS NOT DISTINCT FROM v_snap_after -> 'auth_valid_until'
+                       THEN (v_snap_before ->> 'auth_valid_until')::bigint ELSE auth_valid_until END,
+      insurance = CASE WHEN v_patient_now -> 'insurance' IS NOT DISTINCT FROM v_snap_after -> 'insurance'
+                       THEN v_snap_before ->> 'insurance' ELSE insurance END,
+      updated_by = p_actor_id,
+      updated_by_type = p_actor_type
+    WHERE id = p_patient_id;
+
+    SELECT jsonb_build_object('auth_date', auth_date, 'auth_valid_until', auth_valid_until, 'insurance', insurance)
+      INTO v_patient_new FROM public.patients WHERE id = p_patient_id;
+    SELECT array_agg(k ORDER BY k) INTO v_patient_kept
+    FROM unnest(ARRAY['auth_date', 'auth_valid_until', 'insurance']) AS k
+    WHERE v_patient_now -> k IS DISTINCT FROM v_snap_after -> k;
+    v_patient_fields := CASE WHEN v_patient_kept IS NULL THEN 'restored' ELSE 'partially_restored' END;
+  END IF;
+
   INSERT INTO public.audit_logs (
     entity_type, entity_id, patient_id, actor_id, actor_type, actor_display,
     action, before_data, after_data
   ) VALUES (
     'visit_record', p_patient_id, p_patient_id, p_actor_id, p_actor_type, p_actor_display,
     'AUTHORIZATION_PERIOD_VOIDED',
-    jsonb_build_object('auth_period', p_auth_period, 'rows', v_rows),
+    jsonb_build_object('auth_period', p_auth_period, 'rows', v_rows, 'patient', v_patient_now),
     jsonb_build_object('auth_period', p_auth_period, 'voided', true, 'removed_visit_ids', to_jsonb(v_ids),
-                       'session_rows', array_length(v_ids, 1), 'latest_period_now', v_prev, 'reason', v_reason)
+                       'session_rows', array_length(v_ids, 1), 'latest_period_now', v_prev, 'reason', v_reason,
+                       'patient_fields', v_patient_fields, 'patient_fields_kept', to_jsonb(v_patient_kept),
+                       'patient_before', v_patient_now, 'patient_after', v_patient_new)
   );
 
-  RETURN jsonb_build_object('voided_period', p_auth_period, 'removed_rows', array_length(v_ids, 1), 'latest_period', v_prev);
+  RETURN jsonb_build_object('voided_period', p_auth_period, 'removed_rows', array_length(v_ids, 1), 'latest_period', v_prev,
+                            'patient_fields', v_patient_fields);
 END;
 $$;
 
@@ -401,12 +450,131 @@ BEGIN
     'voided_period', p_void_period,
     'removed_rows', v_void -> 'removed_rows',
     'restored_period', p_restore_period,
-    'restored_rows', v_restored
+    'restored_rows', v_restored,
+    'patient_fields', v_void -> 'patient_fields'
   );
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.void_period_and_restore_with_audit(uuid, integer, integer, text, uuid, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.void_period_and_restore_with_audit(uuid, integer, integer, text, uuid, text, text) TO service_role;
+
+-- ─── 4: approval snapshots the patient's current-authorization fields ─────
+-- Unchanged from 20261115000000 except that AUTHORIZATION_APPROVED now records
+-- the patient's auth_date / auth_valid_until / insurance before and after,
+-- so voiding the period it created (section 2) can undo exactly those writes.
+CREATE OR REPLACE FUNCTION public.approve_authorization_with_audit(
+  p_patient_id uuid,
+  p_target_period integer,
+  p_sessions_authorized integer,
+  p_auth_date date,
+  p_new_insurance text,
+  p_auth_valid_until_provided boolean,
+  p_auth_valid_until bigint,
+  p_actor_id uuid,
+  p_actor_type text,
+  p_actor_display text
+)
+RETURNS SETOF uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+DECLARE
+  v_patient_exists boolean;
+  v_target_exists boolean;
+  v_max_period integer;
+  v_next_period integer;
+  v_batch_insurance text;
+  v_new_ids uuid[];
+  v_patient_before jsonb;
+  v_patient_after jsonb;
+BEGIN
+  IF p_sessions_authorized IS NULL OR p_sessions_authorized < 1 THEN
+    RAISE EXCEPTION 'invalid_sessions_authorized: %', p_sessions_authorized USING ERRCODE = 'P0033';
+  END IF;
+
+  -- Lock the patient row and every visit row for this patient up front so a
+  -- concurrent approval (or edit) for the SAME patient serializes instead of
+  -- interleaving with this one.
+  SELECT EXISTS (SELECT 1 FROM public.patients WHERE id = p_patient_id FOR UPDATE) INTO v_patient_exists;
+  IF NOT v_patient_exists THEN
+    RAISE EXCEPTION 'patient_not_found: %', p_patient_id USING ERRCODE = 'P0020';
+  END IF;
+
+  PERFORM 1 FROM public.visit_records WHERE patient_id = p_patient_id FOR UPDATE;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.visit_records WHERE patient_id = p_patient_id AND auth_period = p_target_period
+  ) INTO v_target_exists;
+  IF NOT v_target_exists THEN
+    RAISE EXCEPTION 'auth_period_not_found: %', p_target_period USING ERRCODE = 'P0034';
+  END IF;
+
+  SELECT jsonb_build_object('auth_date', auth_date, 'auth_valid_until', auth_valid_until, 'insurance', insurance)
+    INTO v_patient_before FROM public.patients WHERE id = p_patient_id;
+
+  UPDATE public.visit_records
+  SET auth_status = 'approved', updated_by = p_actor_id, updated_by_type = p_actor_type
+  WHERE patient_id = p_patient_id AND auth_period = p_target_period;
+
+  IF p_auth_date IS NOT NULL
+     OR (p_new_insurance IS NOT NULL AND length(btrim(p_new_insurance)) > 0)
+     OR p_auth_valid_until_provided
+  THEN
+    UPDATE public.patients SET
+      auth_date = COALESCE(p_auth_date, auth_date),
+      insurance = CASE
+        WHEN p_new_insurance IS NOT NULL AND length(btrim(p_new_insurance)) > 0 THEN btrim(p_new_insurance)
+        ELSE insurance
+      END,
+      auth_valid_until = CASE WHEN p_auth_valid_until_provided THEN p_auth_valid_until ELSE auth_valid_until END,
+      updated_by = p_actor_id,
+      updated_by_type = p_actor_type
+    WHERE id = p_patient_id;
+  END IF;
+
+  SELECT jsonb_build_object('auth_date', auth_date, 'auth_valid_until', auth_valid_until, 'insurance', insurance)
+    INTO v_patient_after FROM public.patients WHERE id = p_patient_id;
+
+  SELECT max(auth_period) INTO v_max_period FROM public.visit_records WHERE patient_id = p_patient_id;
+  v_next_period := COALESCE(v_max_period, p_target_period) + 1;
+
+  v_batch_insurance := NULLIF(btrim(COALESCE(p_new_insurance, '')), '');
+  IF v_batch_insurance IS NULL THEN
+    SELECT insurance INTO v_batch_insurance FROM public.patients WHERE id = p_patient_id;
+  END IF;
+
+  WITH inserted AS (
+    INSERT INTO public.visit_records (
+      patient_id, sessions_authorized, sessions_remaining, session_number,
+      auth_period, date_of_service, new_auth, date_ash_submitted, auth_status,
+      insurance_company, created_by, created_by_type, updated_by, updated_by_type
+    )
+    SELECT
+      p_patient_id, p_sessions_authorized, p_sessions_authorized - (gs - 1), gs,
+      v_next_period, NULL, NULL, NULL, 'none',
+      v_batch_insurance, p_actor_id, p_actor_type, p_actor_id, p_actor_type
+    FROM generate_series(1, p_sessions_authorized) AS gs
+    RETURNING id
+  )
+  SELECT array_agg(id) INTO v_new_ids FROM inserted;
+
+  INSERT INTO public.audit_logs (
+    entity_type, entity_id, patient_id, actor_id, actor_type, actor_display,
+    action, before_data, after_data
+  ) VALUES (
+    'visit_record', p_patient_id, p_patient_id, p_actor_id, p_actor_type, p_actor_display,
+    'AUTHORIZATION_APPROVED',
+    jsonb_build_object('auth_period', p_target_period, 'patient', v_patient_before),
+    jsonb_build_object('new_auth_period', v_next_period, 'sessions_authorized', p_sessions_authorized, 'new_visit_ids', to_jsonb(v_new_ids), 'patient', v_patient_after)
+  );
+
+  RETURN QUERY SELECT unnest(v_new_ids);
+END;
+$;
+
+REVOKE ALL ON FUNCTION public.approve_authorization_with_audit(uuid, integer, integer, date, text, boolean, bigint, uuid, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.approve_authorization_with_audit(uuid, integer, integer, date, text, boolean, bigint, uuid, text, text) TO service_role;
 
 COMMIT;

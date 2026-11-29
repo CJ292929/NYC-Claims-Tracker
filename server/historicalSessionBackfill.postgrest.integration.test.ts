@@ -477,6 +477,78 @@ describeDb("Historical session backfill through the real app + PostgREST + Postg
       expect(await rows(p, 2)).toHaveLength(8);
     });
 
+    describe("patient Auth Date / Auth Valid Until / insurance after a void", () => {
+      const P1_VALID = Date.UTC(2026, 11, 31);
+      const P2_VALID = Date.UTC(2027, 5, 30);
+      const patientAuth = async (p: string) =>
+        (await q<{ auth_date: string | null; auth_valid_until: string | null; insurance: string | null }>(
+          `SELECT to_char(auth_date, 'YYYY-MM-DD') AS auth_date, auth_valid_until::text, insurance FROM patients WHERE id = $1`, [p]))[0];
+      // 100 authorized / 23 recorded Period 1 (expired), with its own patient-level auth fields,
+      // then a Period 2 approval that overwrites all three.
+      async function seedWithPatientAuth() {
+        const [{ id }] = await q<{ id: string }>(
+          `INSERT INTO patients (name, insurance, auth_date, auth_valid_until) VALUES ('Synthetic Auth Fields', 'Synthetic Ins', '2026-01-01', $1) RETURNING id`, [P1_VALID]);
+        for (let i = 0; i < 23; i++) {
+          const d = new Date(Date.UTC(2026, 0, 2 + i * 2)).toISOString().slice(0, 10);
+          await q(`INSERT INTO visit_records (patient_id, sessions_authorized, sessions_remaining, session_number, auth_period, date_of_service, auth_status)
+                   VALUES ($1, $2, $3, $4, 1, $5, 'approved')`, [id, i === 0 ? 100 : null, 100 - i - 1, i + 1, d]);
+        }
+        await api().setPeriodExpired({ patientId: id, authPeriod: 1, expired: true });
+        await api().approveAuthorization({ patientId: id, sessionsAuthorized: 12, authDate: "2026-03-01", newInsurance: "Synthetic Ins B", authValidUntil: P2_VALID });
+        expect(await patientAuth(id)).toEqual({ auth_date: "2026-03-01", auth_valid_until: String(P2_VALID), insurance: "Synthetic Ins B" });
+        return id;
+      }
+
+      it("void-and-restore puts Period 1's values back; alerts read Period 1 with its own valid-until; a replacement Period 2 can be approved", async () => {
+        const p = await seedWithPatientAuth();
+        const p1Before = await rows(p, 1);
+        const out = await api().voidPeriodAndRestore({ patientId: p, voidPeriod: 2, restorePeriod: 1, reason: "Period 2 created by mistake" });
+        expect(out).toMatchObject({ voidedPeriod: 2, restoredPeriod: 1, patientFields: "restored" });
+        expect(await patientAuth(p)).toEqual({ auth_date: "2026-01-01", auth_valid_until: String(P1_VALID), insurance: "Synthetic Ins" });
+
+        // Period 1's original approved sessions are untouched apart from the restored expiry.
+        const p1After = await rows(p, 1);
+        expect(p1After.map(r => [r.id, r.session_number, r.dos, r.auth_status]))
+          .toEqual(p1Before.map(r => [r.id, r.session_number, r.dos, r.auth_status]));
+
+        const alert = (await api().authAlerts()).find(a => a.patientId === p)!;
+        expect(alert).toMatchObject({ authPeriod: 1, latestAuthPeriod: 1, sessionsAuthorized: 100, sessionsRemaining: 77, periodExpired: false, authValidUntil: P1_VALID, insurance: "Synthetic Ins" });
+
+        const [voided] = await audits(p, "AUTHORIZATION_PERIOD_VOIDED");
+        expect(voided.after_data).toMatchObject({ patient_fields: "restored", patient_after: { auth_date: "2026-01-01", insurance: "Synthetic Ins" } });
+        expect(voided.before_data.patient).toMatchObject({ auth_date: "2026-03-01", insurance: "Synthetic Ins B" });
+
+        await api().approveAuthorization({ patientId: p, sessionsAuthorized: 10, authDate: "2026-04-01", authValidUntil: P2_VALID });
+        expect(await rows(p, 2)).toHaveLength(10);
+        expect(await patientAuth(p)).toMatchObject({ auth_date: "2026-04-01", auth_valid_until: String(P2_VALID) });
+      });
+
+      it("void only restores the fields too, and Period 1 stays expired", async () => {
+        const p = await seedWithPatientAuth();
+        expect(await api().voidPeriod({ patientId: p, authPeriod: 2, reason: "duplicate approval" })).toMatchObject({ latestPeriod: 1, patientFields: "restored" });
+        expect(await patientAuth(p)).toEqual({ auth_date: "2026-01-01", auth_valid_until: String(P1_VALID), insurance: "Synthetic Ins" });
+        expect((await rows(p, 1)).every(r => r.expired)).toBe(true);
+        expect((await api().authAlerts()).find(a => a.patientId === p)).toMatchObject({ authPeriod: 1, periodExpired: true, authValidUntil: P1_VALID });
+      });
+
+      it("a field edited after the approval is kept; the others are restored", async () => {
+        const p = await seedWithPatientAuth();
+        await q(`UPDATE patients SET insurance = 'Synthetic Ins C' WHERE id = $1`, [p]);
+        const out = await api().voidPeriodAndRestore({ patientId: p, voidPeriod: 2, restorePeriod: 1, reason: "Period 2 created by mistake" });
+        expect(out.patientFields).toBe("partially_restored");
+        expect(await patientAuth(p)).toEqual({ auth_date: "2026-01-01", auth_valid_until: String(P1_VALID), insurance: "Synthetic Ins C" });
+        expect((await audits(p, "AUTHORIZATION_PERIOD_VOIDED"))[0].after_data.patient_fields_kept).toEqual(["insurance"]);
+      });
+
+      it("an approval recorded before the snapshot existed leaves the fields unchanged and says so", async () => {
+        const p = await seedWithPatientAuth();
+        await q(`UPDATE audit_logs SET before_data = before_data - 'patient', after_data = after_data - 'patient' WHERE patient_id = $1 AND action = 'AUTHORIZATION_APPROVED'`, [p]);
+        const out = await api().voidPeriodAndRestore({ patientId: p, voidPeriod: 2, restorePeriod: 1, reason: "Period 2 created by mistake" });
+        expect(out.patientFields).toBe("no_snapshot");
+        expect(await patientAuth(p)).toEqual({ auth_date: "2026-03-01", auth_valid_until: String(P2_VALID), insurance: "Synthetic Ins B" });
+      });
+    });
+
     it("refuses when Period 2 is in use (a visit, a claim, recorded data, a hold) and changes nothing", async () => {
       const p = await seedSparseExpiredThenCurrent();
       const reason = "try";

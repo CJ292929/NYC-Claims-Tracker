@@ -42,6 +42,14 @@ export interface ApproveTarget {
 
 const today = () => new Date().toISOString().split('T')[0];
 
+/** Voiding a period also undoes what its approval wrote to the patient's Auth Date,
+ * Auth Valid Until and insurance, unless that approval predates the snapshot or a field was edited since. */
+export function patientFieldsNote(outcome: 'restored' | 'partially_restored' | 'no_snapshot' | undefined): string {
+  if (outcome === 'restored') return ' Auth Date, Auth Valid Until and insurance are back to their earlier values.';
+  if (outcome === 'partially_restored') return ' Fields edited after that approval were kept — check Auth Date, Auth Valid Until and insurance.';
+  return ' Check the patient\x27s Auth Date, Auth Valid Until and insurance: they may still show the voided approval.';
+}
+
 /** Refreshes everything an authorization change can move: alerts, the patient's sessions and totals, completion, the patient list. */
 export function useRefreshAfterAuthorizationChange() {
   const utils = trpc.useUtils();
@@ -404,12 +412,12 @@ export function PeriodExpiryControl({
   });
   const voidAndRestore = trpc.visits.voidPeriodAndRestore.useMutation({
     onSettled: () => guard.current.exit(),
-    onSuccess: (out) => done(`Period ${out.voidedPeriod} voided and Period ${out.restoredPeriod} restored`),
+    onSuccess: (out) => done(`Period ${out.voidedPeriod} voided and Period ${out.restoredPeriod} restored.${patientFieldsNote(out.patientFields)}`),
     onError,
   });
   const voidOnly = trpc.visits.voidPeriod.useMutation({
     onSettled: () => guard.current.exit(),
-    onSuccess: (out) => done(`Period ${out.voidedPeriod} voided. Period ${period} is unchanged.`),
+    onSuccess: (out) => done(`Period ${out.voidedPeriod} voided. Period ${period} is unchanged.${patientFieldsNote(out.patientFields)}`),
     onError,
   });
   const pending = mutation.isPending || voidAndRestore.isPending || voidOnly.isPending;

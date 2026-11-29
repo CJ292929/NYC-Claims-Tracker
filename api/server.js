@@ -6465,7 +6465,7 @@ async function voidAuthPeriod(patientId, authPeriod, reason, actor) {
   });
   if (error) throw error;
   const out = data;
-  return { voidedPeriod: out.voided_period, removedRows: out.removed_rows, latestPeriod: out.latest_period };
+  return { voidedPeriod: out.voided_period, removedRows: out.removed_rows, latestPeriod: out.latest_period, patientFields: out.patient_fields ?? "no_snapshot" };
 }
 async function voidPeriodAndRestore(patientId, voidPeriod, restorePeriod, reason, actor) {
   const { data, error } = await (await sb()).rpc("void_period_and_restore_with_audit", {
@@ -6479,7 +6479,7 @@ async function voidPeriodAndRestore(patientId, voidPeriod, restorePeriod, reason
   });
   if (error) throw error;
   const out = data;
-  return { voidedPeriod: out.voided_period, removedRows: out.removed_rows, restoredPeriod: out.restored_period, restoredRows: out.restored_rows };
+  return { voidedPeriod: out.voided_period, removedRows: out.removed_rows, restoredPeriod: out.restored_period, restoredRows: out.restored_rows, patientFields: out.patient_fields ?? "no_snapshot" };
 }
 function rpcRefusal(err, item) {
   const e = err;

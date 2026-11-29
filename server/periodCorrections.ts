@@ -99,6 +99,10 @@ export async function getRestoreOptions(patientId: string, authPeriod: number): 
   return deriveRestoreOptions({ rows, authPeriod, latestClaimCount, latestOpenDependents });
 }
 
+/** What the void did to the patient's Auth Date / Auth Valid Until / insurance,
+ * which the voided period's approval had overwritten (see migration 20261129000000). */
+export type PatientFieldsOutcome = "restored" | "partially_restored" | "no_snapshot";
+
 export async function voidAuthPeriod(patientId: string, authPeriod: number, reason: string, actor: ActorContext) {
   const { data, error } = await (await sb()).rpc("void_auth_period_with_audit", {
     p_patient_id: patientId,
@@ -109,8 +113,8 @@ export async function voidAuthPeriod(patientId: string, authPeriod: number, reas
     p_actor_display: actor.actorDisplay,
   });
   if (error) throw error;
-  const out = data as { voided_period: number; removed_rows: number; latest_period: number };
-  return { voidedPeriod: out.voided_period, removedRows: out.removed_rows, latestPeriod: out.latest_period };
+  const out = data as { voided_period: number; removed_rows: number; latest_period: number; patient_fields?: PatientFieldsOutcome };
+  return { voidedPeriod: out.voided_period, removedRows: out.removed_rows, latestPeriod: out.latest_period, patientFields: out.patient_fields ?? "no_snapshot" };
 }
 
 export async function voidPeriodAndRestore(patientId: string, voidPeriod: number, restorePeriod: number, reason: string, actor: ActorContext) {
@@ -124,8 +128,8 @@ export async function voidPeriodAndRestore(patientId: string, voidPeriod: number
     p_actor_display: actor.actorDisplay,
   });
   if (error) throw error;
-  const out = data as { voided_period: number; removed_rows: number; restored_period: number; restored_rows: number };
-  return { voidedPeriod: out.voided_period, removedRows: out.removed_rows, restoredPeriod: out.restored_period, restoredRows: out.restored_rows };
+  const out = data as { voided_period: number; removed_rows: number; restored_period: number; restored_rows: number; patient_fields?: PatientFieldsOutcome };
+  return { voidedPeriod: out.voided_period, removedRows: out.removed_rows, restoredPeriod: out.restored_period, restoredRows: out.restored_rows, patientFields: out.patient_fields ?? "no_snapshot" };
 }
 
 /** Why an add_missing_session_with_audit refusal means the date was not synced. */
