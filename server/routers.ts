@@ -72,6 +72,7 @@ import {
 } from "./db";
 import { classifyAuthorizationAlert, HOLD_REASON_MAX } from "@shared/authRequestHold";
 import { commitClaimImport, importCommitInput, importPreviewInput, previewClaimImport } from "./claimImport";
+import { getRestoreOptions, syncClaimSessions, syncSavedClaimSessions, voidAuthPeriod, voidPeriodAndRestore } from "./periodCorrections";
 import { commitClaimCsvImport, csvImportCommitInput, csvImportPreviewInput, CsvTemplateError, previewClaimCsvImport } from "./claimCsvImport";
 import { applyPendingEob, dismissPendingEob, listPendingEob, pendingEobApplyInput, pendingEobDismissInput } from "./pendingEob";
 import type { ClinicUser } from "../drizzle/schema";
@@ -155,6 +156,28 @@ export function toAddMissingSessionError(e: unknown, authPeriod: number): unknow
     }
     case "P0062": return new TRPCError({ code: "CONFLICT", message: `All ${err.details ?? ""} authorized sessions of Period ${authPeriod} already have a date of service, so another visit can't be added without exceeding the authorization. Nothing was changed.` });
     case "22023": return new TRPCError({ code: "BAD_REQUEST", message: "Enter a complete, valid date of service." });
+    default: return e;
+  }
+}
+
+/** Maps void_auth_period_with_audit / void_period_and_restore_with_audit refusals. */
+export function toVoidPeriodError(e: unknown, voidPeriod: number, restorePeriod?: number): unknown {
+  const err = e as { code?: string; details?: string | null };
+  const kept = restorePeriod != null ? ` Nothing was changed: Period ${voidPeriod} is kept and Period ${restorePeriod} stays expired.` : " Nothing was changed.";
+  switch (err?.code) {
+    case "P0020": return new TRPCError({ code: "NOT_FOUND", message: "Patient not found" });
+    case "P0034": return new TRPCError({ code: "NOT_FOUND", message: "That authorization period was not found for this patient." });
+    case "P0070": return new TRPCError({ code: "CONFLICT", message: `Only the latest period can be voided; Period ${err.details ?? "?"} is newer.${kept}` });
+    case "P0071": return new TRPCError({ code: "CONFLICT", message: `Period ${voidPeriod} is the patient's only authorization period, so it can't be voided.${kept}` });
+    case "P0072": return new TRPCError({ code: "CONFLICT", message: `Period ${voidPeriod} is in use: it has ${err.details ?? "some"} recorded visit(s).${kept}` });
+    case "P0073": return new TRPCError({ code: "CONFLICT", message: `Period ${voidPeriod} is in use: ${err.details ?? "some"} claim line(s) are filed under it.${kept}` });
+    case "P0074": return new TRPCError({ code: "CONFLICT", message: `Period ${voidPeriod} is in use: session(s) ${err.details ?? ""} hold recorded data.${kept}` });
+    case "P0075": return new TRPCError({ code: "CONFLICT", message: `Period ${voidPeriod} is marked Expired, so it can't be voided.${kept}` });
+    case "P0076": return new TRPCError({ code: "CONFLICT", message: `Period ${voidPeriod} has an open authorization hold or pending EOB line.${kept}` });
+    case "P0077": return new TRPCError({ code: "CONFLICT", message: `Period ${restorePeriod ?? "?"} is not expired, so there is nothing to restore.${kept}` });
+    case "P0078": return new TRPCError({ code: "CONFLICT", message: `Period ${restorePeriod ?? "?"} is not the period right before Period ${voidPeriod}.${kept}` });
+    case "P0037": return new TRPCError({ code: "CONFLICT", message: `A newer authorization period still exists.${kept}` });
+    case "22023": return new TRPCError({ code: "BAD_REQUEST", message: "A reason (500 characters or fewer) is required." });
     default: return e;
   }
 }
@@ -1248,6 +1271,46 @@ export const appRouter = router({
         }
       }),
 
+    // What Restore Period can do for one period: restore directly, or void a
+    // mistaken, unused latest period (alone or together with the restore).
+    // Read-only; the write RPCs re-check everything under the patient lock.
+    restoreOptions: normalProtectedProcedure
+      .input(z.object({ patientId: z.string().uuid(), authPeriod: z.number().int().min(1) }))
+      .query(async ({ input }) => {
+        const out = await getRestoreOptions(input.patientId, input.authPeriod);
+        if (!out) throw new TRPCError({ code: "NOT_FOUND", message: "Authorization period not found for this patient" });
+        return out;
+      }),
+
+    // Void the latest period when it was created by mistake and never used.
+    // Its rows are removed with a full audit snapshot; no other period changes.
+    voidPeriod: normalProtectedProcedure
+      .input(z.object({ patientId: z.string().uuid(), authPeriod: z.number().int().min(1), reason: z.string().trim().min(1).max(500) }))
+      .mutation(async ({ input, ctx }) => {
+        try {
+          return await voidAuthPeriod(input.patientId, input.authPeriod, input.reason, getActorContext(ctx.user));
+        } catch (err) {
+          throw toVoidPeriodError(err, input.authPeriod);
+        }
+      }),
+
+    // Atomic: void the mistaken latest period AND restore the expired period
+    // right before it. Either both happen or neither does.
+    voidPeriodAndRestore: normalProtectedProcedure
+      .input(z.object({
+        patientId: z.string().uuid(),
+        voidPeriod: z.number().int().min(2),
+        restorePeriod: z.number().int().min(1),
+        reason: z.string().trim().min(1).max(500),
+      }).refine(v => v.restorePeriod < v.voidPeriod, { message: "The restored period must be older than the voided one", path: ["restorePeriod"] }))
+      .mutation(async ({ input, ctx }) => {
+        try {
+          return await voidPeriodAndRestore(input.patientId, input.voidPeriod, input.restorePeriod, input.reason, getActorContext(ctx.user));
+        } catch (err) {
+          throw toVoidPeriodError(err, input.voidPeriod, input.restorePeriod);
+        }
+      }),
+
     historyForPatient: normalProtectedProcedure
       .input(z.object({ patientId: z.string().uuid() }))
       .query(async ({ ctx, input }) => {
@@ -1321,7 +1384,27 @@ export const appRouter = router({
           referenceNo: input.referenceNo ?? null,
           lmn: input.lmn ?? null,
         }, getActorContext(ctx.user));
-        return { success: true, claimId };
+        // Sync the service date to the authorization tracker (link or record
+        // in this claim's period; never another one). The claim is saved
+        // either way; a sync problem is reported, not thrown.
+        let sessionSync: Awaited<ReturnType<typeof syncClaimSessions>> = [];
+        if (input.dateOfService && isCalendarDate(input.dateOfService.slice(0, 10))) {
+          try {
+            sessionSync = await syncClaimSessions(input.patientId, [{ authPeriod: input.authPeriod, dateOfService: input.dateOfService.slice(0, 10), explicit: false }], getActorContext(ctx.user));
+          } catch (err) {
+            console.error("[claims.create] session sync failed:", err);
+            sessionSync = [{ authPeriod: input.authPeriod, dateOfService: input.dateOfService.slice(0, 10), status: "not_synced", reason: "error", message: "The claim was saved, but its session could not be synced. Use Sync Sessions to retry." }];
+          }
+        }
+        return { success: true, claimId, sessionSync };
+      }),
+
+    // Retry the session sync for claims already saved in one period (no
+    // re-upload, no new claim lines). Optional claimIds narrow it further.
+    syncSessions: claimsAccessProcedure
+      .input(z.object({ patientId: z.string().uuid(), authPeriod: z.number().int().min(1), claimIds: z.array(z.string().uuid()).max(500).optional() }))
+      .mutation(async ({ input, ctx }) => {
+        return { results: await syncSavedClaimSessions(input.patientId, input.authPeriod, input.claimIds ?? null, getActorContext(ctx.user)) };
       }),
 
     update: claimsAccessProcedure

@@ -25,6 +25,7 @@ const h = vi.hoisted(() => {
         completedPatientIds: { invalidate: inv('completedPatientIds') },
         authAlerts: { invalidate: inv('authAlerts') },
         historyForPatient: { invalidate: inv('historyForPatient') },
+        restoreOptions: { invalidate: inv('restoreOptions') },
       },
       claims: { getByPatientAndPeriod: { invalidate: inv('claims') } },
     },
@@ -48,12 +49,12 @@ vi.mock('@/lib/trpc', () => ({
 import { AddMissingSessionDialog, INVALID_MISSING_SESSION_DATE, newYorkDateOf } from './AddMissingSessionDialog';
 
 const PATIENT = '44444444-4444-4444-8444-444444444444';
-const base = { patientId: PATIENT, patientName: 'Synthetic Patient', period: 1, authorized: 6, completed: 3, unusedRows: 3, expired: true, periodExpiredAt: '2026-11-20T15:00:00Z' };
+const base = { patientId: PATIENT, patientName: 'Synthetic Patient', period: 1, authorized: 6, completed: 3, expired: true, periodExpiredAt: '2026-11-20T15:00:00Z' };
 
 beforeEach(() => { h.calls.length = 0; h.invalidations.length = 0; h.toast.success.mockReset(); });
 afterEach(cleanup);
 
-function open(props = base) {
+function open(props: Parameters<typeof AddMissingSessionDialog>[0] = base) {
   render(<AddMissingSessionDialog {...props} />);
   fireEvent.click(screen.getByRole('button', { name: /add missing session to authorization period 1/i }));
   return screen.queryByLabelText('Date of Service') as HTMLInputElement;
@@ -106,8 +107,20 @@ describe('AddMissingSessionDialog', () => {
     expect(input.max).toBe(newYorkDateOf(base.periodExpiredAt));
   });
 
-  it('a period with no unused session explains the limit and offers no save', () => {
-    open({ ...base, completed: 6, unusedRows: 0 });
+  it('100 authorized / 23 recorded (one row per recorded visit, all dated) still offers 77 to record', () => {
+    // Regression: "unused" was counted from undated rows, so a period stored one
+    // row per recorded visit looked full. Capacity is authorized minus recorded.
+    const input = open({ ...base, authorized: 100, completed: 23 });
+    expect(screen.queryByText(/already have a date of service/)).toBeNull();
+    expect(screen.getByText('77')).toBeTruthy();
+    fireEvent.change(input, { target: { value: '2026-01-19' } });
+    fireEvent.submit(form());
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0].input).toMatchObject({ authPeriod: 1, dateOfService: '2026-01-19' });
+  });
+
+  it('a truly full period explains the limit and offers no save', () => {
+    open({ ...base, completed: 6 });
     expect(screen.getByRole('alert').textContent).toMatch(/without exceeding the authorization.*add the claim/);
     expect(screen.queryByRole('button', { name: /add session to period/i })).toBeNull();
   });

@@ -52,6 +52,7 @@ import { deriveDashboardKpis } from '@/lib/dashboardOverview';
 import { createSingleFlightGuard } from '@/lib/concurrencyGuards';
 import { guardFormEnter, inlineKeyIntent, onFormSubmit } from '@/lib/keyboardEntry';
 import { ClaimImportDialog } from '@/components/claims/ClaimImportDialog';
+import { SyncSessionsButton, toastSessionSync, useRefreshAfterSessionSync } from '@/components/claims/SessionSync';
 import { ClaimBulkUploadPanel } from '@/components/claims/ClaimBulkUploadPanel';
 import { AddMissingSessionDialog } from '@/components/dashboard/AddMissingSessionDialog';
 import { EditableCell } from '@/components/dashboard/EditableCell';
@@ -380,6 +381,8 @@ export default function Dashboard() {
   // Which period's Mark Expired / Restore dialog is open — shared by the
   // period header button and every session's Auth Status dropdown.
   const [expiryDialogPeriod, setExpiryDialogPeriod] = useState<number | null>(null);
+  // Add Missing Session dialog (also opened from a blocked Restore Period).
+  const [missingSessionPeriod, setMissingSessionPeriod] = useState<number | null>(null);
   const [showAddPatient, setShowAddPatient] = useState(false);
   const [showAddInsurance, setShowAddInsurance] = useState(false);
   const [newInsuranceName, setNewInsuranceName] = useState('');
@@ -895,13 +898,17 @@ export default function Dashboard() {
     onError: (e) => toast.error(`Failed to delete claim: ${e.message}`),
   });
 
+  const refreshAfterSessionSync = useRefreshAfterSessionSync();
   const createClaim = trpc.claims.create.useMutation({
-    onSuccess: () => {
+    onSuccess: (out, vars) => {
       // Invalidate all claims queries for the active patient
       utils.claims.getByPatientAndPeriod.invalidate();
       utils.claims.getFollowUpClaims.invalidate();
       utils.claims.getStatusCounts.invalidate();
       toast.success('Claim record saved successfully!');
+      // The service date was synced to the authorization tracker server-side.
+      if (out.sessionSync.length > 0) refreshAfterSessionSync(vars.patientId);
+      toastSessionSync(out.sessionSync);
       setShowAddClaimDialog(false);
       setIsSavingClaim(false);
       // Reset form
@@ -1928,6 +1935,7 @@ export default function Dashboard() {
                             hasLaterPeriod={visits.some(v => (v.authPeriod ?? 1) > period)}
                             open={expiryDialogPeriod === period}
                             onOpenChange={(next) => setExpiryDialogPeriod(next ? period : null)}
+                            onAddMissingSession={!isActive ? () => { setExpiryDialogPeriod(null); setMissingSessionPeriod(period); } : undefined}
                           />
                           )}
                           {/* P4-P32: period-level count correction. */}
@@ -1961,7 +1969,8 @@ export default function Dashboard() {
                             period={period}
                             authorized={periodMetrics.authorized}
                             completed={periodMetrics.completed}
-                            unusedRows={periodVisits.filter(v => !v.dateOfService).length}
+                            open={missingSessionPeriod === period}
+                            onOpenChange={(next) => setMissingSessionPeriod(next ? period : null)}
                             expired={periodMetrics.expired}
                             periodExpiredAt={periodVisits.find(v => v.periodExpiredAt != null)?.periodExpiredAt}
                           />
@@ -2388,6 +2397,8 @@ export default function Dashboard() {
                               <Download className="h-4 w-4" />
                               Export
                             </Button>
+                            {/* Retry the claim → session sync for this period (no re-upload). */}
+                            <SyncSessionsButton patientId={activePatient.id} authPeriod={period} />
                             {/* P4-P24: CMS1500 first (creates the service lines), then the
                                 EOB (adds amounts to those lines). Both open the review
                                 dialog for this patient and period; nothing saves before

@@ -69,6 +69,8 @@ import {
   type PatientExternalIdRow,
 } from "./db";
 import type { ActorContext } from "./actorIdentity";
+import { syncClaimSessions } from "./periodCorrections";
+import type { SessionSyncItem, SessionSyncResult } from "../shared/periodCorrections";
 
 // ─── Input validation ────────────────────────────────────────────────────────
 
@@ -611,6 +613,9 @@ export interface CommitGroupResult {
   /** P4-P28: created = this save created the patient. */
   patientOutcome?: "created" | "existing" | null;
   lines: CommitLineResult[];
+  /** CMS1500 only: each distinct saved service date linked to (or recorded
+   *  as) a session of its period, or why it was not synced. */
+  sessionSync?: SessionSyncResult[];
 }
 
 const REVIEW_MESSAGES: Record<string, string> = {
@@ -873,6 +878,7 @@ export async function commitClaimImport(input: ImportCommitInput, actor: ActorCo
       }
     }
 
+    let sessionSync: SessionSyncResult[] | undefined;
     if (input.kind === "cms1500") {
       const visits = await listPatientVisitPeriodDates(patientId);
       const allowedPeriods = periodOptionsFor(visits);
@@ -883,6 +889,7 @@ export async function commitClaimImport(input: ImportCommitInput, actor: ActorCo
         const documentId = await findClaimImportDocumentId("cms1500", input.document.sha256);
         if (documentId) savedInDocument = await listClaimLinesForDocument(documentId);
       }
+      const syncCandidates = new Map<string, { dateOfService: string; explicit: boolean }>();
       for (const line of g.lines) {
         const d = line.decision;
         if (d.action === "skip") { lineResults.push({ sourceLineKey: line.sourceLineKey, status: "skipped" }); continue; }
@@ -905,9 +912,11 @@ export async function commitClaimImport(input: ImportCommitInput, actor: ActorCo
         // RPC: re-applying an already-saved source line needs no period, and
         // a new insert without one is refused there (period_required).
         let authPeriod: number | null = null;
+        let periodFromDatesOrStaff = d.action === "associate";
         if (d.action !== "associate") {
           const requested = d.authPeriod ?? (d.periodSource === "context" ? input.contextAuthPeriod ?? null : null);
           const resolution = linePeriod(visits, line.sourceLineKey, line.dateOfService, hints);
+          periodFromDatesOrStaff = resolution.status === "resolved" || d.periodSource === "selected";
           if (requested == null) {
             authPeriod = resolution.status === "resolved" ? resolution.authPeriod : null;
           } else {
@@ -922,6 +931,7 @@ export async function commitClaimImport(input: ImportCommitInput, actor: ActorCo
           }
         }
 
+        syncCandidates.set(line.sourceLineKey, { dateOfService: line.dateOfService, explicit: periodFromDatesOrStaff });
         lineResults.push(await writeLine(line.sourceLineKey, () => commitCms1500Line({
           patientId,
           authPeriod,
@@ -944,6 +954,24 @@ export async function commitClaimImport(input: ImportCommitInput, actor: ActorCo
           actor,
           importBatchId,
         })));
+      }
+      // Sync each saved line's service date to the authorization tracker, in
+      // the period the line was saved to. Repeated lines for one date
+      // collapse; a retry of the same file finds the sessions as linked.
+      const items: SessionSyncItem[] = [];
+      for (const r of lineResults) {
+        const c = syncCandidates.get(r.sourceLineKey);
+        if (c && (r.status === "saved" || r.status === "unchanged") && r.authPeriod != null) {
+          items.push({ authPeriod: r.authPeriod, dateOfService: c.dateOfService, explicit: c.explicit });
+        }
+      }
+      if (items.length > 0) {
+        try {
+          sessionSync = await syncClaimSessions(patientId, items, actor);
+        } catch (err) {
+          console.error("[ClaimImport] session sync failed:", err);
+          sessionSync = items.map(i => ({ ...i, status: "not_synced" as const, reason: "error" as const, message: "The claim line was saved, but its session could not be synced. Use Sync Sessions to retry." }));
+        }
       }
     } else {
       const g = group as EobCommitGroup;
@@ -1012,7 +1040,7 @@ export async function commitClaimImport(input: ImportCommitInput, actor: ActorCo
         }));
       }
     }
-    results.push({ groupKey: group.groupKey, patientId, patientOutcome, lines: lineResults });
+    results.push({ groupKey: group.groupKey, patientId, patientOutcome, lines: lineResults, ...(sessionSync ? { sessionSync } : {}) });
   }
   return { importBatchId, groups: results };
 }

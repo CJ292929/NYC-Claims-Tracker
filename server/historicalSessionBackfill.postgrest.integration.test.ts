@@ -353,4 +353,268 @@ describeDb("Historical session backfill through the real app + PostgREST + Postg
       expect(getPeriodMetrics(await api().listByPatient({ patientId: p }), 1)).toMatchObject({ completed: 6, remaining: 0, unusedExpired: 0 });
     });
   });
+
+  /**
+   * The reported case: Period 1 was stored one row per recorded visit (Add
+   * Patient count row + Log Session's appended rows): 100 authorized, 23
+   * rows, all dated, then marked Expired. Period 2 (12) came from the real
+   * approval path.
+   */
+  async function seedSparseExpiredThenCurrent(opts: { authorized?: number; recorded?: number } = {}) {
+    const authorized = opts.authorized ?? 100;
+    const recorded = opts.recorded ?? 23;
+    const [{ id }] = await q<{ id: string }>(`INSERT INTO patients (name, insurance) VALUES ('Synthetic Sparse', 'Synthetic Ins') RETURNING id`);
+    for (let i = 0; i < recorded; i++) {
+      const d = new Date(Date.UTC(2026, 0, 2 + i * 2)).toISOString().slice(0, 10);
+      await q(`INSERT INTO visit_records (patient_id, sessions_authorized, sessions_remaining, session_number, auth_period, date_of_service, auth_status)
+               VALUES ($1, $2, $3, $4, 1, $5, 'approved')`, [id, i === 0 ? authorized : null, authorized - i - 1, i + 1, d]);
+    }
+    await api().setPeriodExpired({ patientId: id, authPeriod: 1, expired: true });
+    await api().approveAuthorization({ patientId: id, sessionsAuthorized: 12 });
+    return id;
+  }
+  const lastP1Date = (recorded = 23) => new Date(Date.UTC(2026, 0, 2 + (recorded - 1) * 2)).toISOString().slice(0, 10);
+
+  describe("historical capacity (100 authorized / 23 recorded / 0 undated rows)", () => {
+    it("records a past visit into expired Period 1 as Session 24; Period 2, ids, expiry and claims are unchanged", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      await q(`INSERT INTO claims_records (patient_id, auth_period, date_of_service, cpt_codes) VALUES ($1, 1, '2026-01-02', '97110')`, [p]);
+      const p1Before = await rows(p, 1);
+      const p2Before = await rows(p, 2);
+      const claimsBefore = await q(`SELECT * FROM claims_records WHERE patient_id = $1`, [p]);
+      expect(p1Before).toHaveLength(23);
+      expect(p1Before.every(r => r.dos !== null)).toBe(true);
+
+      const out = await api().addMissingSession({ patientId: p, authPeriod: 1, dateOfService: "2026-01-03" });
+      expect(out).toMatchObject({ authPeriod: 1, sessionNumber: 24, sessionsAuthorized: 100, completed: 24 });
+
+      const p1After = await rows(p, 1);
+      expect(p1After.filter(r => r.id !== out.visitId)).toEqual(p1Before); // nothing existing changed or renumbered
+      const added = p1After.find(r => r.id === out.visitId)!;
+      expect(added).toMatchObject({ auth_period: 1, session_number: 24, dos: "2026-01-03", expired: true, expired_at: p1Before[0].expired_at, auth_status: "approved", sessions_remaining: 76 });
+      expect(await rows(p, 2)).toEqual(p2Before);
+      expect(await q(`SELECT * FROM claims_records WHERE patient_id = $1`, [p])).toEqual(claimsBefore);
+
+      const v = await api().listByPatient({ patientId: p });
+      expect(getPeriodMetrics(v, 1)).toEqual({ authorized: 100, completed: 24, remaining: 0, expired: true, unusedExpired: 76 });
+      expect(determineActivePeriod(v)).toBe(2); // expiry still blocks NEW visits
+      const log = await audits(p, "SESSION_BACKFILLED");
+      expect(log).toHaveLength(1);
+      expect(log[0]).toMatchObject({ entity_id: out.visitId, before_data: null, after_data: { session_row_created: true, period_expired: true, session_number: 24 } });
+    });
+
+    it("a sparse period that is truly full is refused; duplicates still point to the existing session", async () => {
+      const p = await seedSparseExpiredThenCurrent({ authorized: 3, recorded: 3 });
+      const snap = await rows(p);
+      await expect(api().addMissingSession({ patientId: p, authPeriod: 1, dateOfService: "2026-01-03" }))
+        .rejects.toMatchObject({ code: "CONFLICT", message: expect.stringMatching(/All 3 authorized sessions of Period 1/) });
+      await expect(api().addMissingSession({ patientId: p, authPeriod: 1, dateOfService: "2026-01-04" }))
+        .rejects.toMatchObject({ code: "CONFLICT", message: expect.stringMatching(/already recorded as Period 1, Session 2/) });
+      expect(await rows(p)).toEqual(snap);
+    });
+
+    it("an appended row still obeys the expiry cutoff", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      await q(`BEGIN; SELECT set_config('app.p4p31_period_expiry_write', 'on', true);
+               UPDATE visit_records SET period_expired_at = '2026-03-01T17:00:00Z' WHERE patient_id = '${p}' AND auth_period = 1; COMMIT;`);
+      const snap = await rows(p);
+      await expect(api().addMissingSession({ patientId: p, authPeriod: 1, dateOfService: "2026-03-02" }))
+        .rejects.toMatchObject({ code: "CONFLICT", message: expect.stringMatching(/after Authorization Period 1 expired/) });
+      expect(await rows(p)).toEqual(snap);
+    });
+  });
+
+  describe("Restore Period with a newer period", () => {
+    it("direct restore still works when no newer period exists", async () => {
+      const [{ id: p }] = await q<{ id: string }>(`INSERT INTO patients (name) VALUES ('Synthetic Direct') RETURNING id`);
+      await q(`INSERT INTO visit_records (patient_id, sessions_authorized, sessions_remaining, session_number, auth_period) VALUES ($1, 4, 4, 1, 1)`, [p]);
+      await api().setPeriodExpired({ patientId: p, authPeriod: 1, expired: true });
+      expect(await api().restoreOptions({ patientId: p, authPeriod: 1 })).toMatchObject({ canRestoreDirectly: true, voidLatest: null });
+      await api().setPeriodExpired({ patientId: p, authPeriod: 1, expired: false, reason: "marked by mistake" });
+      expect((await rows(p, 1)).every(r => !r.expired)).toBe(true);
+    });
+
+    it("void Period 2 and restore Period 1: atomic, audited, Period 1 current, and a replacement Period 2 can be approved", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      const p1Before = await rows(p, 1);
+      const p2Ids = (await rows(p, 2)).map(r => r.id);
+      expect(await api().restoreOptions({ patientId: p, authPeriod: 1 }))
+        .toMatchObject({ laterPeriods: [2], canRestoreDirectly: false, historicalCapacity: 77, voidLatest: { period: 2, eligible: true, canRestoreAfterVoid: true } });
+
+      const out = await api().voidPeriodAndRestore({ patientId: p, voidPeriod: 2, restorePeriod: 1, reason: "Period 2 created by mistake" });
+      expect(out).toMatchObject({ voidedPeriod: 2, removedRows: 12, restoredPeriod: 1, restoredRows: 23 });
+
+      expect(await rows(p, 2)).toHaveLength(0);
+      const p1After = await rows(p, 1);
+      expect(p1After.map(r => r.id)).toEqual(p1Before.map(r => r.id));
+      expect(p1After.every(r => !r.expired)).toBe(true);
+      const v = await api().listByPatient({ patientId: p });
+      expect(determineActivePeriod(v)).toBe(1);
+      expect(getPeriodMetrics(v, 1)).toMatchObject({ authorized: 100, completed: 23, remaining: 77, expired: false });
+
+      const voided = await audits(p, "AUTHORIZATION_PERIOD_VOIDED");
+      expect(voided).toHaveLength(1);
+      expect(voided[0].after_data).toMatchObject({ auth_period: 2, removed_visit_ids: p2Ids, reason: "Period 2 created by mistake" });
+      expect(voided[0].before_data.rows).toHaveLength(12);
+      expect(await audits(p, "AUTHORIZATION_PERIOD_EXPIRY_RESTORED")).toHaveLength(1);
+      expect(await audits(p, "AUTHORIZATION_APPROVED")).toHaveLength(1); // the original approval's history is kept
+
+      // The normal flow creates the replacement as Period 2 again.
+      await api().approveAuthorization({ patientId: p, sessionsAuthorized: 10 });
+      const replacement = await rows(p, 2);
+      expect(replacement).toHaveLength(10);
+      expect(replacement.some(r => p2Ids.includes(r.id))).toBe(false);
+    });
+
+    it("void Period 2 only: Period 1 stays expired; a replacement period can be approved", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      const p1Before = await rows(p, 1);
+      expect(await api().voidPeriod({ patientId: p, authPeriod: 2, reason: "duplicate approval" })).toMatchObject({ voidedPeriod: 2, removedRows: 12, latestPeriod: 1 });
+      expect(await rows(p, 1)).toEqual(p1Before);
+      expect(await rows(p, 2)).toHaveLength(0);
+      expect(await api().restoreOptions({ patientId: p, authPeriod: 1 })).toMatchObject({ canRestoreDirectly: true });
+      await api().approveAuthorization({ patientId: p, sessionsAuthorized: 8 });
+      expect(await rows(p, 2)).toHaveLength(8);
+    });
+
+    it("refuses when Period 2 is in use (a visit, a claim, recorded data, a hold) and changes nothing", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      const reason = "try";
+      const s1 = (await rows(p, 2))[0];
+
+      await api().update({ id: s1.id, dateOfService: "2026-05-04" });
+      let snap = await rows(p);
+      expect((await api().restoreOptions({ patientId: p, authPeriod: 1 })).voidLatest).toMatchObject({ eligible: false, blockers: [{ code: "has_visits" }] });
+      await expect(api().voidPeriodAndRestore({ patientId: p, voidPeriod: 2, restorePeriod: 1, reason }))
+        .rejects.toMatchObject({ code: "CONFLICT", message: expect.stringMatching(/Period 2 is in use: it has 1 recorded visit.*Period 1 stays expired/) });
+      await expect(api().voidPeriod({ patientId: p, authPeriod: 2, reason })).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await rows(p)).toEqual(snap);
+      await q(`UPDATE visit_records SET date_of_service = NULL WHERE id = $1`, [s1.id]);
+
+      await q(`INSERT INTO claims_records (patient_id, auth_period, date_of_service, cpt_codes) VALUES ($1, 2, '2026-05-04', '97110')`, [p]);
+      snap = await rows(p);
+      await expect(api().voidPeriodAndRestore({ patientId: p, voidPeriod: 2, restorePeriod: 1, reason }))
+        .rejects.toMatchObject({ code: "CONFLICT", message: expect.stringMatching(/claim line/) });
+      expect(await rows(p)).toEqual(snap);
+      await q(`DELETE FROM claims_records WHERE patient_id = $1`, [p]);
+
+      await api().updateSessionFields({ id: s1.id, patientId: p, remarks: "called payer" });
+      await expect(api().voidPeriod({ patientId: p, authPeriod: 2, reason })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringMatching(/hold recorded data/) });
+      await q(`UPDATE visit_records SET remarks = NULL WHERE id = $1`, [s1.id]);
+
+      await q(`INSERT INTO authorization_request_holds (patient_id, auth_period, reason, held_by, held_by_type, held_by_display)
+               VALUES ($1, 2, 'waiting', '00000000-0000-4000-8000-0000000000c2', 'clinic_user', 'Synthetic Staff')`, [p]);
+      await expect(api().voidPeriod({ patientId: p, authPeriod: 2, reason })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringMatching(/open authorization hold/) });
+
+      expect(await rows(p, 2)).toHaveLength(12);
+      expect((await rows(p, 1)).every(r => r.expired)).toBe(true);
+      expect(await audits(p, "AUTHORIZATION_PERIOD_VOIDED")).toHaveLength(0);
+      // The independent backfill path stays available while restore is blocked.
+      await api().addMissingSession({ patientId: p, authPeriod: 1, dateOfService: "2026-01-03" });
+    });
+
+    it("refuses an older period, the only period, and a non-adjacent restore target", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      await api().approveAuthorization({ patientId: p, sessionsAuthorized: 5 }); // Period 3
+      const snap = await rows(p);
+      await expect(api().voidPeriod({ patientId: p, authPeriod: 2, reason: "x" })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringMatching(/Only the latest period/) });
+      await expect(api().voidPeriodAndRestore({ patientId: p, voidPeriod: 3, restorePeriod: 1, reason: "x" }))
+        .rejects.toMatchObject({ code: "CONFLICT", message: expect.stringMatching(/not the period right before Period 3/) });
+      expect(await rows(p)).toEqual(snap);
+    });
+
+    it("if the restore fails after the void, neither change is saved", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      const snap = await rows(p);
+      await q(`CREATE OR REPLACE FUNCTION pg_temp_fail_restore() RETURNS trigger LANGUAGE plpgsql AS $$
+               BEGIN IF NEW.action = 'AUTHORIZATION_PERIOD_EXPIRY_RESTORED' THEN RAISE EXCEPTION 'synthetic restore failure'; END IF; RETURN NEW; END $$;
+               CREATE TRIGGER fail_restore BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION pg_temp_fail_restore();`);
+      try {
+        await expect(api().voidPeriodAndRestore({ patientId: p, voidPeriod: 2, restorePeriod: 1, reason: "mistake" })).rejects.toBeTruthy();
+      } finally {
+        await q(`DROP TRIGGER IF EXISTS fail_restore ON audit_logs; DROP FUNCTION IF EXISTS pg_temp_fail_restore();`);
+      }
+      expect(await rows(p)).toEqual(snap); // Period 2 is still there and Period 1 still expired
+      expect(await audits(p, "AUTHORIZATION_PERIOD_VOIDED")).toHaveLength(0);
+    });
+  });
+
+  describe("CMS-1500 / Add Claim service dates sync to the tracker", () => {
+    const claims = () => caller(CLINIC_ADMIN).claims;
+
+    it("Add Claim: records a missing in-range date in its period, links an existing one, never duplicates on repeat or retry", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      const a = await claims().create({ patientId: p, authPeriod: 1, dateOfService: "2026-01-03", cptCodes: "97110" });
+      expect(a.sessionSync).toEqual([expect.objectContaining({ status: "recorded", authPeriod: 1, dateOfService: "2026-01-03", sessionNumber: 24 })]);
+      const b = await claims().create({ patientId: p, authPeriod: 1, dateOfService: "2026-01-03", cptCodes: "97140" }); // second line, same visit
+      expect(b.sessionSync).toEqual([expect.objectContaining({ status: "linked", sessionNumber: 24 })]);
+      const c = await claims().create({ patientId: p, authPeriod: 1, dateOfService: "2026-01-02", cptCodes: "97110" });
+      expect(c.sessionSync).toEqual([expect.objectContaining({ status: "linked", sessionNumber: 1 })]);
+      expect((await rows(p, 1)).filter(r => r.dos === "2026-01-03")).toHaveLength(1);
+
+      const retry = await claims().syncSessions({ patientId: p, authPeriod: 1 });
+      expect(retry.results.map(r => [r.dateOfService, r.status])).toEqual([["2026-01-02", "linked"], ["2026-01-03", "linked"]]);
+      expect(await audits(p, "SESSION_BACKFILLED")).toHaveLength(1);
+      expect(await rows(p, 2)).toHaveLength(12);
+    });
+
+    it("an ambiguous date (after Period 1's last visit, before any Period 2 visit) is reported, not assigned to any period", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      const snap = await rows(p);
+      const d = "2026-03-20";
+      expect(d > lastP1Date()).toBe(true);
+      const a = await claims().create({ patientId: p, authPeriod: 2, dateOfService: d, cptCodes: "97110" });
+      expect(a.sessionSync).toEqual([expect.objectContaining({ status: "not_synced", reason: "ambiguous", message: expect.stringMatching(/Period 2 or Period 1/) })]);
+      const r = await claims().syncSessions({ patientId: p, authPeriod: 2 });
+      expect(r.results).toEqual([expect.objectContaining({ status: "not_synced", reason: "ambiguous" })]);
+      expect(await rows(p)).toEqual(snap);
+      // Once staff records it explicitly, the retry links it.
+      await api().addMissingSession({ patientId: p, authPeriod: 2, dateOfService: d });
+      expect((await claims().syncSessions({ patientId: p, authPeriod: 2 })).results).toEqual([expect.objectContaining({ status: "linked", sessionNumber: 1 })]);
+    });
+
+    it("a date recorded in another period, a future date and an after-expiry date are reported with their reasons", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      const snap = await rows(p);
+      const other = await claims().create({ patientId: p, authPeriod: 2, dateOfService: "2026-01-02", cptCodes: "97110" });
+      expect(other.sessionSync[0]).toMatchObject({ status: "not_synced", reason: "recorded_in_other_period", message: expect.stringMatching(/Period 1, Session 1/) });
+      await q(`BEGIN; SELECT set_config('app.p4p31_period_expiry_write', 'on', true);
+               UPDATE visit_records SET period_expired_at = '2026-03-01T17:00:00Z' WHERE patient_id = '${p}' AND auth_period = 1; COMMIT;`);
+      const late = await claims().create({ patientId: p, authPeriod: 1, dateOfService: "2026-03-05", cptCodes: "97110" });
+      expect(late.sessionSync[0]).toMatchObject({ status: "not_synced", reason: "after_expiry" });
+      expect((await rows(p)).map(r => r.dos)).toEqual(snap.map(r => r.dos));
+    });
+
+    it("CMS-1500 import: multiple dates and repeated lines sync once; re-saving the same file is idempotent", async () => {
+      const p = await seedSparseExpiredThenCurrent();
+      const groupKey = `test-sync-${RUN}`;
+      const line = (i: number, dateOfService: string, cptCodes: string) => ({
+        sourceLineKey: `${groupKey}:p1r${i}`, dateOfService, cptCodes, modifier: "GP", unitsBilled: 1, placeOfService: "12",
+        diagnosisCodes: "M54.50", claimSubmittedDate: null, insuranceBilled: null, unreadable: [],
+      });
+      const lines = [line(1, "2026-01-03", "97110"), line(2, "2026-01-03", "97140"), line(3, "2026-01-05", "97110"), line(4, "2026-01-02", "97110")];
+      const input = {
+        kind: "cms1500" as const,
+        document: { sha256: randomBytes(32).toString("hex"), fileName: "synthetic-cms1500.pdf", pageCount: 1 },
+        contextPatientId: p,
+        contextAuthPeriod: 1,
+        groups: [{
+          groupKey, patientName: "Synthetic Sparse", patientId: p, allLineKeys: lines.map(l => l.sourceLineKey),
+          lines: lines.map(l => ({ ...l, decision: { action: "create" as const, authPeriod: 1, periodSource: "selected" as const } })),
+        }],
+      };
+      const first = await claims().importCommit(input);
+      expect(first.groups[0].lines.every(l => l.status === "saved")).toBe(true);
+      expect(first.groups[0].sessionSync?.map(r => [r.dateOfService, r.status])).toEqual([
+        ["2026-01-02", "linked"], ["2026-01-03", "recorded"], ["2026-01-05", "recorded"],
+      ]);
+      const again = await claims().importCommit(input);
+      expect(again.groups[0].sessionSync?.map(r => r.status)).toEqual(["linked", "linked", "linked"]);
+      const p1 = await rows(p, 1);
+      expect(p1).toHaveLength(25);
+      expect(p1.filter(r => r.dos === "2026-01-03")).toHaveLength(1);
+      expect(await audits(p, "SESSION_BACKFILLED")).toHaveLength(2);
+      expect(await rows(p, 2)).toHaveLength(12);
+    });
+  });
 });
