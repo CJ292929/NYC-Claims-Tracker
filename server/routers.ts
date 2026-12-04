@@ -1257,6 +1257,30 @@ export const appRouter = router({
     // Only that period's first unused session row gets the date; the period
     // stays Expired/completed, the newer period is untouched, no row is
     // created or renumbered, and claims/money are not touched.
+    moveToPeriod: claimsAccessProcedure
+      .input(z.object({
+        patientId: z.string().uuid(), visitId: z.string().uuid(),
+        sourcePeriod: z.number().int().min(1), destinationPeriod: z.number().int().min(1),
+        dateOfService: z.string().refine(isCalendarDate), claimIds: z.array(z.string().uuid()),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        const { supabase } = await import("./supabase");
+        const actor = getActorContext(ctx.user);
+        const { data, error } = await supabase.rpc("move_visit_period_with_audit", {
+          p_patient_id: input.patientId, p_visit_id: input.visitId,
+          p_source_period: input.sourcePeriod, p_destination_period: input.destinationPeriod,
+          p_date_of_service: input.dateOfService, p_claim_ids: input.claimIds,
+          p_actor_id: actor.actorId, p_actor_type: actor.actorType, p_actor_display: actor.actorDisplay,
+        });
+        if (error) {
+          if (["P0070", "P0036", "P0038", "22023"].includes(error.code)) {
+            throw new TRPCError({ code: "CONFLICT", message: error.message });
+          }
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Move failed. Both periods are unchanged.", cause: error });
+        }
+        return data as { visitId: string; authPeriod: number };
+      }),
+
     addMissingSession: normalProtectedProcedure
       .input(z.object({
         patientId: z.string().uuid(),

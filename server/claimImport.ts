@@ -665,7 +665,7 @@ export function decideAuthPeriod(params: {
     if (source === "selected" && allowedPeriods.includes(requested)) return { ok: true, authPeriod: requested };
     return { ok: false, reason: "period_mismatch" };
   }
-  if (requested != null && (source === "selected" || source === "context") && allowedPeriods.includes(requested)) {
+  if (requested != null && source === "selected" && allowedPeriods.includes(requested)) {
     return { ok: true, authPeriod: requested };
   }
   return { ok: false, reason: "period_required" };

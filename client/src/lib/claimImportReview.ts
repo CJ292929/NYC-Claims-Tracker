@@ -64,11 +64,6 @@ export function initialDecision(params: {
   if (line.status === "ready_new" && "period" in line && line.period.status === "resolved") {
     return { action: "create", authPeriod: line.period.authPeriod, periodSource: "resolved" };
   }
-  if (line.status === "period_required" && "period" in line && line.period.status === "uncertain" && mode === "single"
-    && contextAuthPeriod != null && line.period.options.includes(contextAuthPeriod)) {
-    // Uploaded from a specific period's section: that is the reviewer's choice for an uncertain date.
-    return { action: "create", authPeriod: contextAuthPeriod, periodSource: "context" };
-  }
   return null;
 }
 

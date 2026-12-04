@@ -72,9 +72,9 @@ describe("initialDecision", () => {
     }
   });
 
-  it("uses the upload's period for an uncertain date only in single-patient mode, and only if it is a real option", () => {
+  it("requires an explicit period choice for an uncertain date even in single-patient mode", () => {
     const line = preview({ status: "period_required", period: { status: "uncertain", options: [1, 2] } });
-    expect(initialDecision({ kind: "cms1500", mode: "single", contextAuthPeriod: 2, line })).toEqual({ action: "create", authPeriod: 2, periodSource: "context" });
+    expect(initialDecision({ kind: "cms1500", mode: "single", contextAuthPeriod: 2, line })).toBeNull();
     expect(initialDecision({ kind: "cms1500", mode: "single", contextAuthPeriod: 3, line })).toBeNull();
     expect(initialDecision({ kind: "cms1500", mode: "bulk", contextAuthPeriod: 2, line })).toBeNull();
   });
