@@ -674,6 +674,27 @@ describeDb("Historical session backfill through the real app + PostgREST + Postg
       expect(await rows(p)).toEqual(full);
       expect(await audits(p,'VISIT_PERIOD_MOVED')).toHaveLength(0);
     });
+    it("rejects expiry and chronological ineligibility, and supports sparse destination rows", async () => {
+      const {p,input}=await fixture();
+      await q(`BEGIN; SELECT set_config('app.p4p31_period_expiry_write','on',true);
+        UPDATE visit_records SET period_expired_at='2026-03-01T17:00:00Z' WHERE patient_id='${p}' AND auth_period=3; COMMIT;`);
+      const expired=await rows(p);
+      await expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({code:'CONFLICT',message:expect.stringMatching(/expiry/)});
+      expect(await rows(p)).toEqual(expired);
+      await q(`BEGIN; SELECT set_config('app.p4p31_period_expiry_write','on',true);
+        UPDATE visit_records SET period_expired_at=NULL WHERE patient_id='${p}' AND auth_period=3; COMMIT;`);
+      await q(`UPDATE visit_records SET date_of_service='2026-05-01' WHERE patient_id=$1 AND auth_period=2 AND date_of_service IS NOT NULL`,[p]);
+      const chronology=await rows(p);
+      await expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({code:'CONFLICT',message:expect.stringMatching(/outside/)});
+      expect(await rows(p)).toEqual(chronology);
+      await q(`UPDATE visit_records SET date_of_service='2026-03-02' WHERE patient_id=$1 AND auth_period=2 AND date_of_service IS NOT NULL`,[p]);
+      await q(`DELETE FROM visit_records WHERE patient_id=$1 AND auth_period=3`,[p]);
+      await q(`INSERT INTO visit_records(patient_id,auth_period,sessions_authorized,session_number,date_of_service)
+        VALUES ($1,3,2,1,'2026-04-01')`,[p]);
+      await api(CLINIC_ADMIN).moveToPeriod(input);
+      expect((await rows(p,3)).map(r=>r.dos)).toEqual(['2026-04-01','2026-04-05']);
+      expect(getPeriodMetrics(await api().listByPatient({patientId:p}),3)).toMatchObject({authorized:2,completed:2,remaining:0});
+    });
     it("preserves both expiry marks when each period has only one session", async () => {
       const [{id:p}] = await q(`INSERT INTO patients(name) VALUES ('Synthetic one-row periods') RETURNING id`);
       const [{id:visitId}] = await q(`INSERT INTO visit_records(patient_id,auth_period,sessions_authorized,session_number,date_of_service)
