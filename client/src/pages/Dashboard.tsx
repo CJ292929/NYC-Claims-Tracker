@@ -1,3 +1,4 @@
+import { MoveVisitPeriodDialog } from "@/components/dashboard/MoveVisitPeriodDialog";
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -1899,6 +1900,7 @@ export default function Dashboard() {
                   // columns are the per-session workflow fields instead.
                   return (
                     <div key={`period-${period}`}>
+                    {canAccessClaims && <MoveVisitPeriodDialog patientId={activePatient.id} period={period} visits={visits} />}
                     {activeSection !== 'claims' && (
                     <Card
                       className={`shadow-sm rounded-xl overflow-hidden py-0 gap-0 mb-6 border ${

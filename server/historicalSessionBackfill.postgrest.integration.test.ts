@@ -47,7 +47,7 @@ function sh(cmd: string, args: string[]) {
 function dockerReady(): boolean {
   try {
     sh("docker", ["info"]);
-    sh("docker", ["image", "inspect", POSTGREST_IMAGE]);
+    sh("docker", ["image", "inspect", "--format", "{{.Id}}", POSTGREST_IMAGE]);
     return true;
   } catch {
     return false;
@@ -608,6 +608,121 @@ describeDb("Historical session backfill through the real app + PostgREST + Postg
       }
       expect(await rows(p)).toEqual(snap); // Period 2 is still there and Period 1 still expired
       expect(await audits(p, "AUTHORIZATION_PERIOD_VOIDED")).toHaveLength(0);
+    });
+  });
+
+  describe("Move a saved service date between periods", () => {
+    async function fixture() {
+      const p = await seedExpiredThenCurrent();
+      await q(`INSERT INTO visit_records(patient_id, auth_period, sessions_authorized, session_number, auth_status)
+        VALUES ($1, 3, 2, 1, 'approved'), ($1, 3, 2, 2, 'approved')`, [p]);
+      // Synthetic misfiled date in unexpired P1, after P2's dates.
+      await q(`BEGIN; SELECT set_config('app.p4p31_period_expiry_write', 'on', true);
+        UPDATE visit_records SET period_expired_at = NULL WHERE patient_id = '${p}' AND auth_period = 1; COMMIT;`);
+      const source = (await rows(p, 1)).find(r => r.dos === null)!;
+      await api().update({ id: source.id, dateOfService: "2026-04-05" });
+      await q(`UPDATE visit_records SET total_insurance_reimbursement=80, remarks='keep me' WHERE id=$1`, [source.id]);
+      await q(`INSERT INTO claims_records(patient_id, auth_period, date_of_service, cpt_codes, charge_amount, insurance_reimbursement, payment_received)
+        VALUES ($1,1,'2026-04-05','97110',100,80,80), ($1,1,'2026-04-05','97140',50,NULL,NULL),
+        ($1,1,'2026-01-05','97110',25,NULL,NULL)`, [p]);
+      const linked = await q(`SELECT * FROM claims_records WHERE patient_id=$1 AND date_of_service='2026-04-05' ORDER BY id`, [p]);
+      return { p, source, linked, input: { patientId: p, visitId: source.id, sourcePeriod: 1, destinationPeriod: 3,
+        dateOfService: "2026-04-05", claimIds: linked.map(c => c.id) } };
+    }
+    it("moves all lines and posted reimbursement, keeps other dates, and reloads correct counts", async () => {
+      const { p, source, linked, input } = await fixture();
+      const untouched = await q(`SELECT * FROM claims_records WHERE patient_id=$1 AND date_of_service='2026-01-05'`, [p]);
+      const p2 = await rows(p, 2);
+      const before = await rows(p);
+      await api(CLINIC_ADMIN).moveToPeriod(input);
+      const after = await api().listByPatient({ patientId: p });
+      expect(getPeriodMetrics(after, 1).completed).toBe(getPeriodMetrics(before.map(r => ({ authPeriod:r.auth_period, dateOfService:r.dos, sessionsAuthorized:r.sessions_authorized })), 1).completed - 1);
+      expect(getPeriodMetrics(after, 3)).toMatchObject({ authorized:2, completed:1, remaining:1 });
+      expect(after.find(v => v.id === source.id)).toMatchObject({ authPeriod:3, remarks:'keep me', totalInsuranceReimbursement:80 });
+      expect(await rows(p, 2)).toEqual(p2);
+      const moved = await q(`SELECT * FROM claims_records WHERE patient_id=$1 AND date_of_service='2026-04-05' ORDER BY id`, [p]);
+      for (let i=0;i<moved.length;i++) {
+        const { auth_period, visit_number, updated_by, updated_by_type, updated_at, ...rest } = moved[i];
+        const { auth_period: oldP, visit_number: oldV, updated_by: oldBy, updated_by_type: oldType, updated_at: oldAt, ...oldRest } = linked[i];
+        expect(rest).toEqual(oldRest);
+        expect(auth_period).toBe(3);
+      }
+      expect(await q(`SELECT * FROM claims_records WHERE patient_id=$1 AND date_of_service='2026-01-05'`, [p])).toEqual(untouched);
+      expect(await audits(p, 'VISIT_PERIOD_MOVED')).toHaveLength(1);
+      await expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({ code:'CONFLICT' });
+    });
+    it("blocks duplicates, capacity, invalid dates/periods, stale previews and unauthorized staff without writes", async () => {
+      const { p, input } = await fixture();
+      const snap = await rows(p);
+      await expect(api(STAFF).moveToPeriod(input)).rejects.toMatchObject({ code:'FORBIDDEN' });
+      await expect(api(CLINIC_ADMIN).moveToPeriod({ ...input, claimIds:[] })).rejects.toMatchObject({ code:'CONFLICT' });
+      await expect(api(CLINIC_ADMIN).moveToPeriod({ ...input, destinationPeriod:99 })).rejects.toMatchObject({ code:'CONFLICT' });
+      await expect(api(CLINIC_ADMIN).moveToPeriod({ ...input, dateOfService:'2026-04-06' })).rejects.toMatchObject({ code:'CONFLICT' });
+      expect(await rows(p)).toEqual(snap);
+      await q(`INSERT INTO claims_records(patient_id, auth_period, date_of_service) VALUES ($1,3,'2026-04-05')`, [p]);
+      await expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({ code:'CONFLICT', message:expect.stringMatching(/already exists/) });
+      expect(await rows(p)).toEqual(snap);
+      await q(`DELETE FROM claims_records WHERE patient_id=$1 AND auth_period=3`, [p]);
+      await q(`UPDATE visit_records SET date_of_service='2026-04-05' WHERE patient_id=$1 AND auth_period=3 AND session_number=1`,[p]);
+      const duplicate = await rows(p);
+      await expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({code:'CONFLICT',message:expect.stringMatching(/already exists/)});
+      expect(await rows(p)).toEqual(duplicate);
+      await q(`UPDATE visit_records SET date_of_service=NULL WHERE patient_id=$1 AND auth_period=3`,[p]);
+      await q(`UPDATE visit_records SET sessions_authorized=0 WHERE patient_id=$1 AND auth_period=3`, [p]);
+      const full = await rows(p);
+      await expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({ code:'CONFLICT', message:expect.stringMatching(/capacity/) });
+      expect(await rows(p)).toEqual(full);
+      expect(await audits(p,'VISIT_PERIOD_MOVED')).toHaveLength(0);
+    });
+    it("preserves both expiry marks when each period has only one session", async () => {
+      const [{id:p}] = await q(`INSERT INTO patients(name) VALUES ('Synthetic one-row periods') RETURNING id`);
+      const [{id:visitId}] = await q(`INSERT INTO visit_records(patient_id,auth_period,sessions_authorized,session_number,date_of_service)
+        VALUES ($1,1,1,1,'2026-01-05') RETURNING id`, [p]);
+      await q(`INSERT INTO visit_records(patient_id,auth_period,sessions_authorized,session_number) VALUES ($1,2,1,1)`,[p]);
+      await api().setPeriodExpired({patientId:p,authPeriod:1,expired:true});
+      await api().setPeriodExpired({patientId:p,authPeriod:2,expired:true});
+      const before = await rows(p);
+      await api(CLINIC_ADMIN).moveToPeriod({patientId:p,visitId,sourcePeriod:1,destinationPeriod:2,dateOfService:'2026-01-05',claimIds:[]});
+      const after = await rows(p);
+      expect(after).toHaveLength(2);
+      for (const period of [1,2]) expect(after.find(r=>r.auth_period===period).expired_at).toBe(before.find(r=>r.auth_period===period).expired_at);
+      const reloaded=await api().listByPatient({patientId:p});
+      expect(getPeriodMetrics(reloaded,1)).toMatchObject({completed:0,unusedExpired:1,expired:true});
+      expect(getPeriodMetrics(reloaded,2)).toMatchObject({completed:1,unusedExpired:0,expired:true});
+    });
+    it("rolls back visits and claims when the audit insert fails", async () => {
+      const { p, input } = await fixture();
+      const snap = await rows(p);
+      const claimsBefore = await q(`SELECT * FROM claims_records WHERE patient_id=$1 ORDER BY id`,[p]);
+      await q(`CREATE FUNCTION public.reject_move_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.action='VISIT_PERIOD_MOVED' THEN RAISE EXCEPTION 'synthetic audit failure'; END IF; RETURN NEW; END $$;
+        CREATE TRIGGER reject_move_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION reject_move_audit()`);
+      try { await expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toThrow(/Both periods are unchanged/); }
+      finally { await q(`DROP TRIGGER reject_move_audit ON audit_logs; DROP FUNCTION reject_move_audit()`); }
+      expect(await rows(p)).toEqual(snap);
+      expect(await q(`SELECT * FROM claims_records WHERE patient_id=$1 ORDER BY id`,[p])).toEqual(claimsBefore);
+      expect(await audits(p,'VISIT_PERIOD_MOVED')).toHaveLength(0);
+    });
+    it("imports directly into P2 and P3 and refuses an ambiguous context default", async () => {
+      const { p, input: move } = await fixture();
+      await api(CLINIC_ADMIN).moveToPeriod(move);
+      const claims = caller(CLINIC_ADMIN).claims;
+      for (const [period,date] of [[2,'2026-03-10'],[3,'2026-05-05']] as const) {
+        const key = randomUUID();
+        const input = { kind:'cms1500' as const, document:{ sha256:randomBytes(32).toString('hex'),fileName:'synthetic.pdf',pageCount:1 },
+          contextPatientId:p, contextAuthPeriod:1, groups:[{ groupKey:key, patientId:p, patientName:'Synthetic Backfill', allLineKeys:[key],
+          lines:[{ sourceLineKey:key, dateOfService:date, cptCodes:'97110', modifier:null, unitsBilled:1, placeOfService:'12', diagnosisCodes:'M54.50',
+            claimSubmittedDate:null, insuranceBilled:null, unreadable:[], decision:{action:'create' as const, authPeriod:period, periodSource:'selected' as const} }] }] };
+        const result = await claims.importCommit(input);
+        expect(result.groups[0].lines[0]).toMatchObject({status:'saved',authPeriod:period});
+        expect(result.groups[0].sessionSync?.[0]).toMatchObject({status:'recorded',authPeriod:period});
+      }
+      const key=randomUUID();
+      const result = await claims.importCommit({ kind:'cms1500',document:{sha256:randomBytes(32).toString('hex'),fileName:'synthetic-ambiguous.pdf',pageCount:1},contextPatientId:p,contextAuthPeriod:1,
+        groups:[{groupKey:key,patientId:p,patientName:'Synthetic Backfill',allLineKeys:[key],lines:[{sourceLineKey:key,dateOfService:'2026-06-01',cptCodes:'97110',modifier:null,unitsBilled:1,placeOfService:'12',diagnosisCodes:'M54.50',claimSubmittedDate:null,insuranceBilled:null,unreadable:[],
+          decision:{action:'create',authPeriod:1,periodSource:'context'}}]}] });
+      expect(result.groups[0].lines[0].status).not.toBe('saved');
+      expect(await q(`SELECT id FROM claims_records WHERE patient_id=$1 AND date_of_service='2026-06-01'`,[p])).toHaveLength(0);
     });
   });
 
