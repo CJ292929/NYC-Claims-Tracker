@@ -638,7 +638,9 @@ describeDb("Historical session backfill through the real app + PostgREST + Postg
       const after = await api().listByPatient({ patientId: p });
       expect(getPeriodMetrics(after, 1).completed).toBe(getPeriodMetrics(before.map(r => ({ authPeriod:r.auth_period, dateOfService:r.dos, sessionsAuthorized:r.sessions_authorized })), 1).completed - 1);
       expect(getPeriodMetrics(after, 3)).toMatchObject({ authorized:2, completed:1, remaining:1 });
-      expect(after.find(v => v.id === source.id)).toMatchObject({ authPeriod:3, remarks:'keep me', totalInsuranceReimbursement:80 });
+      expect(after.find(v => v.id === source.id)).toMatchObject({ authPeriod:3, remarks:'keep me' });
+      // Staff visit responses redact money; verify the stored value directly.
+      expect((await q(`SELECT total_insurance_reimbursement FROM visit_records WHERE id=$1`,[source.id]))[0].total_insurance_reimbursement).toBe('80.00');
       expect(await rows(p, 2)).toEqual(p2);
       const moved = await q(`SELECT * FROM claims_records WHERE patient_id=$1 AND date_of_service='2026-04-05' ORDER BY id`, [p]);
       for (let i=0;i<moved.length;i++) {
