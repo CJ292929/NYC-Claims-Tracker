@@ -3,9 +3,9 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { linkedClaimsForDate, serviceDate } from "@shared/moveVisitClaims";
 
 type Visit = { id: string; authPeriod: number | null; dateOfService: unknown };
-const serviceDate = (value: unknown) => value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
 
 export function MoveVisitPeriodDialog({ patientId, period, visits }: { patientId: string; period: number; visits: Visit[] }) {
   const [open, setOpen] = useState(false);
@@ -16,7 +16,8 @@ export function MoveVisitPeriodDialog({ patientId, period, visits }: { patientId
   const dated = visits.filter(v => v.authPeriod === period && v.dateOfService);
   const selected = dated.find(v => v.id === visitId);
   const date = selected ? serviceDate(selected.dateOfService) : "";
-  const linked = claims.data?.filter(c => c.dateOfService && serviceDate(c.dateOfService) === date) ?? [];
+  // Server rows are snake_case (raw claims_records); see shared/moveVisitClaims.ts.
+  const linked = linkedClaimsForDate(claims.data, date);
   const mutation = trpc.visits.moveToPeriod.useMutation({
     onSuccess: async () => {
       await utils.invalidate();
@@ -48,8 +49,8 @@ export function MoveVisitPeriodDialog({ patientId, period, visits }: { patientId
           <p>{date}: Period {period} → {destination ? `Period ${destination}` : "choose destination"}</p>
           <p>Linked claims ({linked.length})</p>
           {claims.isFetching ? <p>Loading claims…</p> : claims.isError ? <p role="alert">Could not load linked claims. Close and retry.</p> : linked.map(c => <div key={c.id} className="break-all border rounded p-2">
-            <p>{c.cptCodes || "No CPT"} · Claim {c.id}</p>
-            <p>Charge: {c.chargeAmount ?? "—"} · Posted reimbursement: {c.insuranceReimbursement ?? "—"} · Payment: {c.paymentReceived ?? "—"}</p>
+            <p>{c.cpt_codes || "No CPT"} · Claim {c.id}</p>
+            <p>Charge: {c.charge_amount ?? "—"} · Posted reimbursement: {c.insurance_reimbursement ?? "—"} · Payment: {c.payment_received ?? "—"}</p>
           </div>)}
           <p>Service date, billing details and posted payments are preserved. Other service dates stay in their periods.</p>
         </div>}

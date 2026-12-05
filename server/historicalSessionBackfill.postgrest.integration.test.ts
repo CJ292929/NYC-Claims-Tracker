@@ -30,6 +30,7 @@ import type { AuthenticatedUser } from "./_core/sdk";
 import type { TrpcContext } from "./_core/context";
 import { determineActivePeriod, getPeriodMetrics } from "../shared/authPeriodMetrics";
 import { resolveAuthPeriod } from "../shared/claimImport";
+import { linkedClaimsForDate } from "../shared/moveVisitClaims";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const MIGRATIONS_DIR = path.join(REPO_ROOT, "supabase", "migrations");
@@ -622,12 +623,17 @@ describeDb("Historical session backfill through the real app + PostgREST + Postg
       const source = (await rows(p, 1)).find(r => r.dos === null)!;
       await api().update({ id: source.id, dateOfService: "2026-04-05" });
       await q(`UPDATE visit_records SET total_insurance_reimbursement=80, remarks='keep me' WHERE id=$1`, [source.id]);
-      await q(`INSERT INTO claims_records(patient_id, auth_period, date_of_service, cpt_codes, charge_amount, insurance_reimbursement, payment_received)
-        VALUES ($1,1,'2026-04-05','97110',100,80,80), ($1,1,'2026-04-05','97140',50,NULL,NULL),
-        ($1,1,'2026-01-05','97110',25,NULL,NULL)`, [p]);
+      await q(`INSERT INTO claims_records(patient_id, auth_period, date_of_service, cpt_codes, charge_amount, insurance_reimbursement, payment_received, patient_amount_due)
+        VALUES ($1,1,'2026-04-05','97110',100,80,80,20), ($1,1,'2026-04-05','97140',50,NULL,NULL,NULL),
+        ($1,1,'2026-01-05','97110',25,NULL,NULL,NULL)`, [p]);
       const linked = await q(`SELECT * FROM claims_records WHERE patient_id=$1 AND date_of_service='2026-04-05' ORDER BY id`, [p]);
+      // P4-P41: claim ids come from the real claims route response (snake_case
+      // rows) through the same filter the Move dialog uses — not from SQL.
+      const served = await caller(CLINIC_ADMIN).claims.getByPatientAndPeriod({ patientId: p, authPeriod: 1 });
+      const claimIds = linkedClaimsForDate(served, "2026-04-05").map(c => c.id);
+      expect([...claimIds].sort()).toEqual(linked.map(c => c.id).sort());
       return { p, source, linked, input: { patientId: p, visitId: source.id, sourcePeriod: 1, destinationPeriod: 3,
-        dateOfService: "2026-04-05", claimIds: linked.map(c => c.id) } };
+        dateOfService: "2026-04-05", claimIds } };
     }
     it("moves all lines and posted reimbursement, keeps other dates, and reloads correct counts", async () => {
       const { p, source, linked, input } = await fixture();
