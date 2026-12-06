@@ -9,6 +9,10 @@
  * New Patients compares the last 7 days with the previous 7 days. No
  * estimates: no comparison row → every delta field is null.
  *
+ * P4-P56: series.active_estimated / completed_estimated come from
+ * dashboard_estimated_series() and only cover days BEFORE the first real
+ * snapshot. They are chart-only: deltas never read them.
+ *
  * Without Claims access, claims_follow_up is absent from the response (the
  * key is not sent at all) and never read from the snapshot table.
  */
@@ -52,6 +56,9 @@ export interface DashboardMetrics {
   series: {
     active: SeriesPoint[];
     completed: SeriesPoint[];
+    /** Estimated from records, days before the first snapshot only. Never used for deltas. */
+    active_estimated: SeriesPoint[];
+    completed_estimated: SeriesPoint[];
     new: SeriesPoint[];
     history_starts_on: string | null;
   };
@@ -61,6 +68,8 @@ export interface DashboardMetrics {
     good_when: "up";
   };
 }
+
+export interface EstimatedRow { day: string; active_patients: number; completed_patients: number }
 
 export interface SnapshotRow {
   snapshot_date: string;
@@ -111,6 +120,8 @@ export function buildDashboardMetrics(input: {
   historyStartsOn: string | null;
   /** Daily new-patient counts covering [min(rangeStart, today − 13), today]. */
   newSeries: Array<{ day: string; new_patients: number }>;
+  /** dashboard_estimated_series rows for [rangeStart, today]; optional. */
+  estimatedSeries?: EstimatedRow[];
   claimsAllowed: boolean;
 }): DashboardMetrics {
   const { today, range, counts, claimsAllowed } = input;
@@ -150,6 +161,7 @@ export function buildDashboardMetrics(input: {
     series: {
       active: inRange.map(s => ({ date: s.snapshot_date, value: s.active_patients })),
       completed: inRange.map(s => ({ date: s.snapshot_date, value: s.completed_patients })),
+      ...estimatedSeries(input.estimatedSeries ?? [], from, today, input.historyStartsOn),
       new: input.newSeries
         .filter(r => r.day >= from && r.day <= today)
         .sort((a, b) => a.day.localeCompare(b.day))
@@ -162,6 +174,20 @@ export function buildDashboardMetrics(input: {
       ...computeDelta(last7, prev7),
       good_when: NEW_PATIENTS_GOOD_WHEN,
     },
+  };
+}
+
+/**
+ * Estimated points inside the range and strictly before the first snapshot
+ * (the SQL already stops there; this guards the contract on the server too).
+ */
+export function estimatedSeries(rows: EstimatedRow[], from: string, today: string, historyStartsOn: string | null) {
+  const kept = rows
+    .filter(r => r.day >= from && r.day <= today && (historyStartsOn === null || r.day < historyStartsOn))
+    .sort((a, b) => a.day.localeCompare(b.day));
+  return {
+    active_estimated: kept.map(r => ({ date: r.day, value: r.active_patients })),
+    completed_estimated: kept.map(r => ({ date: r.day, value: r.completed_patients })),
   };
 }
 
@@ -185,7 +211,7 @@ export async function getDashboardMetrics(
     ? "snapshot_date, active_patients, completed_patients, auth_attention, on_hold, claims_follow_up"
     : "snapshot_date, active_patients, completed_patients, auth_attention, on_hold";
 
-  const [countsRes, snapshotsRes, firstRes, newRes] = await Promise.all([
+  const [countsRes, snapshotsRes, firstRes, newRes, estRes] = await Promise.all([
     supabase.rpc("dashboard_kpi_counts"),
     supabase.from("dashboard_daily_snapshots").select(snapshotColumns)
       .gte("snapshot_date", snapshotsFrom).lte("snapshot_date", today)
@@ -193,11 +219,13 @@ export async function getDashboardMetrics(
     supabase.from("dashboard_daily_snapshots").select("snapshot_date")
       .order("snapshot_date", { ascending: true }).limit(1),
     supabase.rpc("dashboard_new_patients_series", { p_from: seriesFrom, p_to: today }),
+    supabase.rpc("dashboard_estimated_series", { p_from: from, p_to: today }),
   ]);
   if (countsRes.error) fail("dashboard_kpi_counts", countsRes.error);
   if (snapshotsRes.error) fail("dashboard_daily_snapshots", snapshotsRes.error);
   if (firstRes.error) fail("dashboard_daily_snapshots first", firstRes.error);
   if (newRes.error) fail("dashboard_new_patients_series", newRes.error);
+  if (estRes.error) fail("dashboard_estimated_series", estRes.error);
 
   const row = (Array.isArray(countsRes.data) ? countsRes.data[0] : countsRes.data) as KpiCounts | undefined;
   if (!row) fail("dashboard_kpi_counts", "no row");
@@ -209,6 +237,7 @@ export async function getDashboardMetrics(
     snapshots: (snapshotsRes.data ?? []) as unknown as SnapshotRow[],
     historyStartsOn: ((firstRes.data ?? []) as Array<{ snapshot_date: string }>)[0]?.snapshot_date ?? null,
     newSeries: (newRes.data ?? []) as Array<{ day: string; new_patients: number }>,
+    estimatedSeries: (estRes.data ?? []) as EstimatedRow[],
     claimsAllowed,
   });
 }

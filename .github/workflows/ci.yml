@@ -91,6 +91,11 @@ jobs:
           REQUIRE_PG_INTEGRATION: "1"
         run: npx vitest run server/dashboardMetrics.pg.integration.test.ts
 
+      - name: P4-P56 estimated chart history real-Postgres suite (fixture, snapshot cut-off, grants)
+        env:
+          REQUIRE_PG_INTEGRATION: "1"
+        run: npx vitest run server/dashboardEstimatedSeries.pg.integration.test.ts
+
       - name: Historical session backfill suite (PostgREST + Postgres)
         env:
           REQUIRE_PG_INTEGRATION: "1"

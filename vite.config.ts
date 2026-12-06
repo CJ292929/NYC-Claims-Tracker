@@ -1,6 +1,7 @@
 import { jsxLocPlugin } from "@builder.io/vite-plugin-jsx-loc";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin, type ViteDevServer } from "vite";
@@ -172,10 +173,40 @@ function vitePluginThemeBoot(): Plugin {
   };
 }
 
-const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginThemeBoot()];
+// =============================================================================
+// P4-P56 — build id. The git SHA of this build is compiled into the client
+// (__BUILD_ID__) and written to /version.json. Open tabs poll /version.json and
+// pick up a new release without a hard refresh (client/src/lib/versionCheck.ts).
+// =============================================================================
+function resolveBuildId(): string {
+  const fromEnv = process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA;
+  if (fromEnv) return fromEnv;
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: PROJECT_ROOT, encoding: "utf8" }).trim();
+  } catch {
+    return `build-${Date.now()}`;
+  }
+}
+const BUILD_ID = resolveBuildId();
+
+function vitePluginBuildVersion(): Plugin {
+  return {
+    name: "build-version",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "version.json", source: `${JSON.stringify({ buildId: BUILD_ID })}
+` });
+    },
+  };
+}
+
+const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginBuildVersion(), vitePluginThemeBoot()];
 
 export default defineConfig({
   plugins,
+  define: {
+    __BUILD_ID__: JSON.stringify(BUILD_ID),
+  },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "client", "src"),
