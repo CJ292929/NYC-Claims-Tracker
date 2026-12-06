@@ -232,7 +232,7 @@ export function AuthorizationRecordsWorkspace({ onViewVisits }: { onViewVisits: 
 
       {/* Results */}
       <Card className="border-border shadow-sm rounded-xl overflow-hidden py-0 gap-0">
-        <CardHeader className="border-b border-border px-5 py-4 [.border-b]:pb-4">
+        <CardHeader className="border-b border-border px-4 py-3 [.border-b]:pb-3">
           <CardTitle className="text-base font-semibold text-brand-blue">Authorization Records</CardTitle>
           <CardDescription className="text-xs">
             {isLoading ? 'Loading…' : `${records.length} ${records.length === 1 ? 'record' : 'records'}`}

@@ -213,7 +213,7 @@ export function ApproveAuthorizationDialog({ target, onClose }: { target: Approv
 
   return (
     <Dialog open={!!target} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
+      <DialogContent size="medium">
         <DialogHeader>
           <DialogTitle className="text-brand-blue flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-green-600" />

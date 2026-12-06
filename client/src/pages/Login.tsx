@@ -7,7 +7,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, Lock, User, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
-import { Logo } from "@/components/Logo";
 
 export default function Login() {
   const [, navigate] = useLocation();
@@ -50,7 +49,7 @@ export default function Login() {
         {/* Logo / Header */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-20 h-20 mb-4">
-            <Logo variant="icon" size="xl" className="w-20 h-20 drop-shadow-lg" />
+            <img src="/icon-192.png" alt="NYC Home Rehab Claims" width={80} height={80} className="w-20 h-20 rounded-2xl object-contain drop-shadow-lg" />
           </div>
           <h1 className="text-2xl font-serif font-bold text-white">NYC Home Rehab Claims</h1>
           <p className="text-[#E8A93C] text-sm mt-1 uppercase tracking-wide">Physical Therapy · Authorization Tracker</p>

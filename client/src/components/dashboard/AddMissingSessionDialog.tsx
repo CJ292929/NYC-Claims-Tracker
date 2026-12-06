@@ -147,7 +147,7 @@ export function AddMissingSessionDialog({
           Add Missing Session
         </Button>
       </DialogTrigger>
-      <DialogContent className="bg-white sm:max-w-md">
+      <DialogContent size="medium" className="bg-white">
         <DialogHeader>
           <DialogTitle className="text-brand-blue">Add Missing Session: Period {period}</DialogTitle>
           <DialogDescription>

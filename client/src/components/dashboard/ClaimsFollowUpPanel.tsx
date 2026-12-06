@@ -53,6 +53,10 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
   const viewState = getClaimsFollowUpViewState({ isLoading, isError, data: followUpClaims });
   const visibleClaims = previewLimit != null ? followUpClaims.slice(0, previewLimit) : followUpClaims;
   const isPreview = visibleClaims.length < followUpClaims.length;
+  // P4-P49: the Dashboard preview drops Submitted and Reimbursed so the
+  // table fits its column unclipped; the full page keeps every column.
+  const compactColumns = previewLimit != null;
+  const cell = compactColumns ? 'px-2 py-2' : 'px-3 py-2';
 
   const handleResolve = (e: React.MouseEvent, claimId: string) => {
     e.stopPropagation();
@@ -170,18 +174,18 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
 
             {/* Wide desktop: compact table */}
             <div className="hidden xl:block overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="w-full text-xs" data-testid="follow-up-table">
                 <thead className="sticky top-0 bg-brand-cream/70 backdrop-blur z-10">
                   <tr className="text-left text-[10px] font-semibold uppercase tracking-wide text-brand-blue">
-                    <th className="px-3 py-2">Patient</th>
-                    <th className="px-3 py-2">DOS</th>
-                    <th className="px-3 py-2">CPT</th>
-                    <th className="px-3 py-2">Insurance</th>
-                    <th className="px-3 py-2">Submitted</th>
-                    <th className="px-3 py-2 text-right">Charged</th>
-                    <th className="px-3 py-2 text-right">Reimbursed</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2 text-right sticky right-0 bg-brand-cream">Action</th>
+                    <th className={`${cell}`}>Patient</th>
+                    <th className={`${cell}`}>DOS</th>
+                    <th className={`${cell}`}>CPT</th>
+                    <th className={`${cell}`}>Insurance</th>
+                    {!compactColumns && <th className={`${cell}`}>Submitted</th>}
+                    <th className={`${cell} text-right`}>Charged</th>
+                    {!compactColumns && <th className={`${cell} text-right`}>Reimbursed</th>}
+                    <th className={`${cell}`}>Status</th>
+                    <th className={`${cell} text-right sticky right-0 bg-brand-cream`}>Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -194,7 +198,7 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
                         onClick={() => onSelectPatient(claim.patientId)}
                         className={`cursor-pointer transition-colors ${s.row}`}
                       >
-                        <td className="px-3 py-2 font-medium text-brand-blue whitespace-nowrap max-w-[160px] truncate">
+                        <td className={`${cell} font-medium text-brand-blue whitespace-nowrap ${compactColumns ? 'max-w-[150px]' : 'max-w-[160px]'} truncate`}>
                           {claim.patientName}
                           {claim.followUpReason && (
                             <span title={claim.followUpReason} className="block truncate text-[10px] font-semibold uppercase tracking-wide text-amber-600">
@@ -202,24 +206,28 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
                             </span>
                           )}
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-gray-600">
+                        <td className={`${cell} whitespace-nowrap text-gray-600`}>
                           {formatDateOrDash(claim.dateOfService)}
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-gray-600">{claim.cptCodes || '—'}</td>
-                        <td className="px-3 py-2 whitespace-nowrap text-gray-600 max-w-[140px] truncate">{claim.insurance}</td>
-                        <td className="px-3 py-2 whitespace-nowrap text-gray-600">
+                        <td className={`${cell} whitespace-nowrap text-gray-600`}>{claim.cptCodes || '—'}</td>
+                        <td className={`${cell} whitespace-nowrap text-gray-600 ${compactColumns ? 'max-w-[120px]' : 'max-w-[140px]'} truncate`} title={claim.insurance ?? undefined}>{claim.insurance}</td>
+                        {!compactColumns && (
+                        <td className={`${cell} whitespace-nowrap text-gray-600`}>
                           {formatDateOrDash(claim.claimSubmittedDate)}
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-right font-medium text-gray-700">
+                        )}
+                        <td className={`${cell} whitespace-nowrap text-right font-medium text-gray-700`}>
                           {formatChargeAmount(claim.chargeAmount)}
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-right font-medium text-gray-700">
+                        {!compactColumns && (
+                        <td className={`${cell} whitespace-nowrap text-right font-medium text-gray-700`}>
                           {formatReimbursement(claim.insuranceReimbursement)}
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap">
+                        )}
+                        <td className={`${cell} whitespace-nowrap`}>
                           <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold capitalize ${s.badge}`}>{status}</span>
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-right sticky right-0 bg-white/95 shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]">
+                        <td className={`${cell} whitespace-nowrap text-right sticky right-0 bg-white/95 shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]`}>
                           <Button
                             size="sm"
                             variant="outline"

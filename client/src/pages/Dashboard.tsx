@@ -1322,7 +1322,7 @@ export default function Dashboard() {
   // (PatientBulkUploadDialog), which every role that can add a patient sees.
   const bulkUploadDialog = canAccessClaims ? (
     <Dialog open={showUploadDialog} onOpenChange={setShowUploadDialog}>
-      <DialogContent className="w-[calc(100vw-1rem)] max-h-[90vh] overflow-y-auto overflow-x-hidden bg-white sm:max-w-xl">
+      <DialogContent size="wide" className="bg-white">
         <DialogHeader>
           <DialogTitle className="text-brand-blue">Bulk Upload</DialogTitle>
           <DialogDescription>
@@ -3677,7 +3677,7 @@ export default function Dashboard() {
         topbarTitle="Authorizations"
         topbarSubtitle="Monitor authorization status and patient authorization needs."
       >
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-6">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-4">
           <AuthorizationOverview onNavigate={navigate} />
         </div>
         {bulkUploadDialog}
@@ -3703,7 +3703,7 @@ export default function Dashboard() {
         topbarTitle="Needs Attention"
         topbarSubtitle="Review patients requiring authorization action."
       >
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-6 space-y-6">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-4">
           <AuthAlertPanel onSelectPatient={(id) => selectPatient(id, '/visits')} insurance={authAlertInsurance} onInsuranceChange={setAuthAlertInsurance} />
           {/* Held requests are excluded above and live on their own page. */}
           <Button variant="outline" size="sm" onClick={() => navigate('/authorizations/on-hold')}>
@@ -3733,7 +3733,7 @@ export default function Dashboard() {
         topbarTitle="Pending Authorization Requests"
         topbarSubtitle="On hold — request deferred. Remove the hold to resume."
       >
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-6 space-y-6">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-4">
           <AuthorizationHoldsPanel onSelectPatient={(id) => selectPatient(id, '/visits')} />
         </div>
         {bulkUploadDialog}
@@ -3760,7 +3760,7 @@ export default function Dashboard() {
         topbarSubtitle="Unresolved claims that need insurer follow-up"
       >
         {canAccessClaims ? (
-          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-6 space-y-4">
+          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <label htmlFor="follow-up-insurance" className="text-sm font-medium text-brand-blue">Insurance</label>
               <select
@@ -3804,7 +3804,7 @@ export default function Dashboard() {
         topbarTitle="Authorization Records"
         topbarSubtitle="Review patient authorization status and records."
       >
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-6">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-4">
           <AuthorizationRecordsWorkspace onViewVisits={(id) => selectPatient(id, '/visits')} />
         </div>
         {bulkUploadDialog}
@@ -3837,12 +3837,13 @@ export default function Dashboard() {
       }
     >
       {/* Main Content */}
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-6 space-y-6 xl:space-y-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-5">
 
         {/* KPI Cards — clinic-wide only; see dashboardKpis above */}
         {/* Every card links to the list its number counts (same source and
             classification) - navigation only, never a state change. */}
-        <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${canAccessClaims ? 'xl:grid-cols-5' : 'xl:grid-cols-4'} gap-4`}>
+        {/* P4-P49B: 2 columns on mobile; an odd last (5th) card spans both below 640px. */}
+        <div data-testid="dashboard-kpi-grid" className={`grid grid-cols-2 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 lg:grid-cols-3 ${canAccessClaims ? 'xl:grid-cols-5' : 'xl:grid-cols-4'} gap-3`}>
           {[
             { icon: <Users className="w-4 h-4 text-brand-blue" />, label: 'Active Patients', value: dashboardKpis.activePatients, sub: 'Currently active, all insurances', tone: 'navy' as const, href: '/patients/records?scope=all' },
             { icon: <AlertTriangle className="w-4 h-4 text-destructive" />, label: 'Authorization Attention', value: dashboardKpis.authorizationAttention, sub: 'Needs action, all insurances', tone: 'destructive' as const, href: '/authorizations/attention' },
@@ -3857,16 +3858,18 @@ export default function Dashboard() {
 
         {/* ─── Needs Attention ────────────────────────────────────────────── */}
         <section>
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground mb-3">Needs Attention</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground mb-2">Needs Attention</h2>
           {/* items-start: each column keeps its own height — stretching the
               shorter column to the taller one left a large empty card body. */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-6 lg:items-start">
-            <div className={`${canAccessClaims ? 'lg:col-span-4' : 'lg:col-span-12'} space-y-4`}>
+          {/* P4-P49: 4/12 : 8/12 up to 1536px, 5/12 : 7/12 above, so the
+              follow-up preview table fits unclipped at 1366 and 1920. */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:items-start">
+            <div className={`${canAccessClaims ? 'lg:col-span-4 2xl:col-span-5' : 'lg:col-span-12'} space-y-4`}>
               <AuthAlertPanel onSelectPatient={(id) => selectPatient(id, '/visits')} insurance={authAlertInsurance} onInsuranceChange={setAuthAlertInsurance} />
               <AuthorizationHoldsPanel onSelectPatient={(id) => selectPatient(id, '/visits')} />
             </div>
             {canAccessClaims && (
-            <div className="lg:col-span-8">
+            <div className="lg:col-span-8 2xl:col-span-7">
               {/* Clinic-wide (no insurance scope), the same rows the Claims
                   Follow-Up KPI counts. It used to take selectedInsurance — the
                   Patient Records filter, which defaults to "Aetna" and follows
