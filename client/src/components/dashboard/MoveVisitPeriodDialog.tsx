@@ -53,7 +53,7 @@ export function MoveVisitPeriodDialog({ patientId, period, visits }: { patientId
   return <>
     <Button variant="outline" className="mb-3" onClick={() => { setVisitId(""); setDestination(""); setScope(""); reset(); setOpen(true); }}>Move to another period</Button>
     <Dialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
-      <DialogContent size="wide">
+      <DialogContent size="medium">
         <DialogHeader><DialogTitle>Move to another period</DialogTitle></DialogHeader>
         <p>Source: Period {period}. Each visit and every linked claim line move together.</p>
         <label>Date of Service

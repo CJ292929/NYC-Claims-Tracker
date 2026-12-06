@@ -487,7 +487,8 @@ export function ClaimImportDialog(props: ClaimImportDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={o => { if (!o && anySaving) return; onOpenChange(o); }}>
-      <DialogContent size="wide" className="rounded-2xl p-4 sm:p-6">
+      {/* P4-P49B: wide, but at the pre-P4-P49 1152px so the preview table is not tighter. */}
+      <DialogContent size="wide" className="sm:max-w-[min(1152px,92vw)] rounded-2xl p-4 sm:p-6" data-testid="claim-import-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-brand-blue">
             <FileUp className="w-5 h-5 text-brand-gold" /> {title}

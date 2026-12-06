@@ -3842,7 +3842,8 @@ export default function Dashboard() {
         {/* KPI Cards — clinic-wide only; see dashboardKpis above */}
         {/* Every card links to the list its number counts (same source and
             classification) - navigation only, never a state change. */}
-        <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 ${canAccessClaims ? 'xl:grid-cols-5' : 'xl:grid-cols-4'} gap-3`}>
+        {/* P4-P49B: 2 columns on mobile; an odd last (5th) card spans both below 640px. */}
+        <div data-testid="dashboard-kpi-grid" className={`grid grid-cols-2 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 lg:grid-cols-3 ${canAccessClaims ? 'xl:grid-cols-5' : 'xl:grid-cols-4'} gap-3`}>
           {[
             { icon: <Users className="w-4 h-4 text-brand-blue" />, label: 'Active Patients', value: dashboardKpis.activePatients, sub: 'Currently active, all insurances', tone: 'navy' as const, href: '/patients/records?scope=all' },
             { icon: <AlertTriangle className="w-4 h-4 text-destructive" />, label: 'Authorization Attention', value: dashboardKpis.authorizationAttention, sub: 'Needs action, all insurances', tone: 'destructive' as const, href: '/authorizations/attention' },

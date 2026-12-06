@@ -6,6 +6,8 @@
  * the "wide" size class.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({ alerts: [] as any[], markCalls: [] as any[] }));
@@ -98,5 +100,39 @@ describe("P4-P49 compact dashboard layout", () => {
     expect(wide.className).toContain("sm:max-w-[min(1100px,92vw)]");
     expect(wide.className).toContain("max-h-[88vh]");
     expect(DIALOG_SIZE_CLASS.default).toBe("");
+  });
+  it("Dialog size='medium' applies min(720px, 92vw), 88vh and internal scroll", () => {
+    render(
+      <Dialog open>
+        <DialogContent size="medium"><DialogTitle>Medium</DialogTitle></DialogContent>
+      </Dialog>,
+    );
+    const el = document.querySelector('[data-slot="dialog-content"]')!;
+    expect(el.getAttribute("data-size")).toBe("medium");
+    expect(el.className).toContain("sm:max-w-[min(720px,92vw)]");
+    expect(el.className).toContain("max-h-[88vh]");
+    expect(el.className).toContain("overflow-y-auto");
+    expect(el.className).not.toContain("1100px");
+  });
+
+  it("Move / Add Missing Session / Approve use medium; Bulk Upload and ClaimImportDialog stay wide (P4-P49B)", () => {
+    const src = (rel: string) => readFileSync(resolve(__dirname, rel), "utf8");
+    for (const f of ["./MoveVisitPeriodDialog.tsx", "./AddMissingSessionDialog.tsx", "./AuthorizationActions.tsx"]) {
+      expect(src(f)).toContain('<DialogContent size="medium"');
+      expect(src(f)).not.toContain('size="wide"');
+    }
+    expect(src("../../pages/Dashboard.tsx")).toMatch(/<DialogContent size="wide" className="bg-white">\s*<DialogHeader>\s*<DialogTitle className="text-brand-blue">Bulk Upload/);
+    const imp = src("../claims/ClaimImportDialog.tsx");
+    expect(imp).toContain('size="wide"');
+    expect(imp).toContain("sm:max-w-[min(1152px,92vw)]");
+  });
+
+  it("KPI label wraps to 2 lines instead of truncating; card fills the row height", () => {
+    render(<MetricCard label="Pending Authorization Request" value={3} sub="On hold — request deferred" tone="gold" href="/authorizations/on-hold" />);
+    const label = screen.getByTestId("metric-card-label");
+    expect(label.textContent).toBe("Pending Authorization Request");
+    expect(label.className).toContain("line-clamp-2");
+    expect(label.className).not.toContain("truncate");
+    expect(screen.getByRole("link").className).toContain("h-full");
   });
 });

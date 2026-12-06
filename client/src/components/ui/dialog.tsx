@@ -89,10 +89,11 @@ function DialogOverlay({
 
 DialogOverlay.displayName = "DialogOverlay";
 
-export type DialogSize = "default" | "wide";
+export type DialogSize = "default" | "medium" | "wide";
 
 export const DIALOG_SIZE_CLASS: Record<DialogSize, string> = {
   default: "",
+  medium: "w-full max-w-[calc(100%-1rem)] sm:max-w-[min(720px,92vw)] max-h-[88vh] overflow-y-auto overflow-x-hidden",
   wide: "w-full max-w-[calc(100%-1rem)] sm:max-w-[min(1100px,92vw)] max-h-[88vh] overflow-y-auto overflow-x-hidden",
 };
 
@@ -105,7 +106,8 @@ function DialogContent({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
-  /** "wide" (P4-P49): data-heavy dialogs — min(1100px, 92vw) wide, at most
+  /** "medium" (P4-P49B): form dialogs — min(720px, 92vw) wide, at most 88vh
+   *  tall, scrolling inside. "wide" (P4-P49): data-heavy dialogs — min(1100px, 92vw) wide, at most
    *  88vh tall, scrolling inside only when the content still overflows. */
   size?: DialogSize;
 }) {
