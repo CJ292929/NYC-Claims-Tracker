@@ -66,15 +66,15 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
   return (
     <Card className="border-border shadow-sm rounded-xl flex flex-col py-0 gap-0 overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3 shrink-0 [.border-b]:pb-3">
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-brand-blue">
-          <AlertCircle className="w-4 h-4 text-amber-500" />
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-brand-text">
+          <AlertCircle className="w-4 h-4 text-warning" />
           Claims Follow-Up Needed
           {/* Always name the scope: this list follows the Insurance filter,
               while the Dashboard KPI counts all insurances. */}
           <span className="font-normal text-muted-foreground">· {insurance ? insurance : 'All insurances'}</span>
         </CardTitle>
         {viewState === 'data' && (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-warning-soft text-warning">
             {followUpClaims.length}
           </span>
         )}
@@ -83,7 +83,7 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-xs text-muted-foreground border-b border-border">
           <span data-testid="follow-up-showing">Showing {visibleClaims.length} of {followUpClaims.length}</span>
           {onViewAll && (
-            <Button variant="link" size="sm" className="h-auto p-0 text-xs text-brand-blue" onClick={onViewAll}>
+            <Button variant="link" size="sm" className="h-auto p-0 text-xs text-brand-text" onClick={onViewAll}>
               View all claims follow-up →
             </Button>
           )}
@@ -94,13 +94,13 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
           <div className="p-4 text-sm text-muted-foreground">Loading claims…</div>
         ) : viewState === 'error' ? (
           <div className="flex items-start gap-2.5 p-4 text-sm">
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-            <p className="text-red-700">Unable to load claims follow-up. Please refresh.</p>
+            <AlertCircle className="w-4 h-4 text-delta-down shrink-0 mt-0.5" />
+            <p className="text-delta-down">Unable to load claims follow-up. Please refresh.</p>
           </div>
         ) : viewState === 'empty' ? (
           <div className="flex items-start gap-2.5 p-4 text-sm">
-            <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
-            <p className="text-green-700">All billed claims have received insurance reimbursement. No follow-up needed.</p>
+            <CheckCircle2 className="w-4 h-4 text-delta-up shrink-0 mt-0.5" />
+            <p className="text-delta-up">All billed claims have received insurance reimbursement. No follow-up needed.</p>
           </div>
         ) : (
           <>
@@ -118,9 +118,9 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="font-medium text-brand-blue truncate">{claim.patientName}</p>
+                        <p className="font-medium text-brand-text truncate">{claim.patientName}</p>
                         {claim.followUpReason && (
-                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-amber-600">
+                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-warning">
                             {claim.followUpReason}
                           </span>
                         )}
@@ -130,7 +130,7 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
                       </span>
                     </div>
                     <Separator />
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-gray-600">
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
                       <div>
                         <span className="text-muted-foreground">DOS: </span>
                         {formatDateOrDash(claim.dateOfService)}
@@ -147,11 +147,11 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
                         <span className="text-muted-foreground">Submitted: </span>
                         {formatDateOrDash(claim.claimSubmittedDate)}
                       </div>
-                      <div className="font-medium text-gray-700">
+                      <div className="font-medium text-foreground">
                         <span className="font-normal text-muted-foreground">Charged: </span>
                         {formatChargeAmount(claim.chargeAmount)}
                       </div>
-                      <div className="font-medium text-gray-700">
+                      <div className="font-medium text-foreground">
                         <span className="font-normal text-muted-foreground">Reimbursed: </span>
                         {formatReimbursement(claim.insuranceReimbursement)}
                       </div>
@@ -175,8 +175,8 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
             {/* Wide desktop: compact table */}
             <div className="hidden xl:block overflow-x-auto">
               <table className="w-full text-xs" data-testid="follow-up-table">
-                <thead className="sticky top-0 bg-brand-cream/70 backdrop-blur z-10">
-                  <tr className="text-left text-[10px] font-semibold uppercase tracking-wide text-brand-blue">
+                <thead className="sticky top-0 bg-surface-2/70 backdrop-blur z-10">
+                  <tr className="text-left text-[10px] font-semibold uppercase tracking-wide text-brand-text">
                     <th className={`${cell}`}>Patient</th>
                     <th className={`${cell}`}>DOS</th>
                     <th className={`${cell}`}>CPT</th>
@@ -185,7 +185,7 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
                     <th className={`${cell} text-right`}>Charged</th>
                     {!compactColumns && <th className={`${cell} text-right`}>Reimbursed</th>}
                     <th className={`${cell}`}>Status</th>
-                    <th className={`${cell} text-right sticky right-0 bg-brand-cream`}>Action</th>
+                    <th className={`${cell} text-right sticky right-0 bg-surface-2`}>Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -198,36 +198,36 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
                         onClick={() => onSelectPatient(claim.patientId)}
                         className={`cursor-pointer transition-colors ${s.row}`}
                       >
-                        <td className={`${cell} font-medium text-brand-blue whitespace-nowrap ${compactColumns ? 'max-w-[150px]' : 'max-w-[160px]'} truncate`}>
+                        <td className={`${cell} font-medium text-brand-text whitespace-nowrap ${compactColumns ? 'max-w-[150px]' : 'max-w-[160px]'} truncate`}>
                           {claim.patientName}
                           {claim.followUpReason && (
-                            <span title={claim.followUpReason} className="block truncate text-[10px] font-semibold uppercase tracking-wide text-amber-600">
+                            <span title={claim.followUpReason} className="block truncate text-[10px] font-semibold uppercase tracking-wide text-warning">
                               {claim.followUpReason}
                             </span>
                           )}
                         </td>
-                        <td className={`${cell} whitespace-nowrap text-gray-600`}>
+                        <td className={`${cell} whitespace-nowrap text-muted-foreground`}>
                           {formatDateOrDash(claim.dateOfService)}
                         </td>
-                        <td className={`${cell} whitespace-nowrap text-gray-600`}>{claim.cptCodes || '—'}</td>
-                        <td className={`${cell} whitespace-nowrap text-gray-600 ${compactColumns ? 'max-w-[120px]' : 'max-w-[140px]'} truncate`} title={claim.insurance ?? undefined}>{claim.insurance}</td>
+                        <td className={`${cell} whitespace-nowrap text-muted-foreground`}>{claim.cptCodes || '—'}</td>
+                        <td className={`${cell} whitespace-nowrap text-muted-foreground ${compactColumns ? 'max-w-[120px]' : 'max-w-[140px]'} truncate`} title={claim.insurance ?? undefined}>{claim.insurance}</td>
                         {!compactColumns && (
-                        <td className={`${cell} whitespace-nowrap text-gray-600`}>
+                        <td className={`${cell} whitespace-nowrap text-muted-foreground`}>
                           {formatDateOrDash(claim.claimSubmittedDate)}
                         </td>
                         )}
-                        <td className={`${cell} whitespace-nowrap text-right font-medium text-gray-700`}>
+                        <td className={`${cell} whitespace-nowrap text-right font-medium text-foreground`}>
                           {formatChargeAmount(claim.chargeAmount)}
                         </td>
                         {!compactColumns && (
-                        <td className={`${cell} whitespace-nowrap text-right font-medium text-gray-700`}>
+                        <td className={`${cell} whitespace-nowrap text-right font-medium text-foreground`}>
                           {formatReimbursement(claim.insuranceReimbursement)}
                         </td>
                         )}
                         <td className={`${cell} whitespace-nowrap`}>
                           <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold capitalize ${s.badge}`}>{status}</span>
                         </td>
-                        <td className={`${cell} whitespace-nowrap text-right sticky right-0 bg-white/95 shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]`}>
+                        <td className={`${cell} whitespace-nowrap text-right sticky right-0 bg-card/95 shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]`}>
                           <Button
                             size="sm"
                             variant="outline"

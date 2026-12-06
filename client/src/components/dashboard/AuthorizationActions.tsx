@@ -116,7 +116,7 @@ export function AuthorizationActionButtons({
           size="sm"
           disabled={requesting}
           onClick={(e) => { e.stopPropagation(); onMarkRequested(); }}
-          className={`${buttonClassName} bg-brand-blue text-white hover:bg-brand-blue-dark`}
+          className={`${buttonClassName} bg-primary text-primary-foreground hover:bg-primary/90`}
         >
           {requesting ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
           Mark Requested
@@ -127,7 +127,7 @@ export function AuthorizationActionButtons({
           <Button
             size="sm"
             onClick={(e) => { e.stopPropagation(); onApprove(); }}
-            className={`${buttonClassName} bg-green-600 text-white hover:bg-green-700`}
+            className={`${buttonClassName} bg-delta-up text-card hover:bg-delta-up/90`}
           >
             <ShieldCheck className="w-3 h-3" /> Approved
           </Button>
@@ -135,7 +135,7 @@ export function AuthorizationActionButtons({
             size="sm"
             disabled={requesting}
             onClick={(e) => { e.stopPropagation(); onMarkRequested(); }}
-            className={`${buttonClassName} bg-blue-100 text-blue-700 hover:bg-blue-200`}
+            className={`${buttonClassName} bg-surface-2 text-brand-text hover:bg-muted`}
           >
             {requesting ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />} Re-request
           </Button>
@@ -215,8 +215,8 @@ export function ApproveAuthorizationDialog({ target, onClose }: { target: Approv
     <Dialog open={!!target} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent size="medium">
         <DialogHeader>
-          <DialogTitle className="text-brand-blue flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-green-600" />
+          <DialogTitle className="text-brand-text flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-delta-up" />
             {initial ? 'Record Initial Authorization' : 'New Authorization Approved'}
           </DialogTitle>
           <DialogDescription>
@@ -237,8 +237,8 @@ export function ApproveAuthorizationDialog({ target, onClose }: { target: Approv
         <form noValidate onKeyDown={guardFormEnter} onSubmit={onFormSubmit(handleApproveSubmit)}>
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">
-            <Label htmlFor="new-sessions" className="text-brand-blue font-semibold">
-              Sessions Authorized <span className="text-red-500">*</span>
+            <Label htmlFor="new-sessions" className="text-brand-text font-semibold">
+              Sessions Authorized <span className="text-delta-down">*</span>
             </Label>
             <Input
               id="new-sessions"
@@ -248,11 +248,11 @@ export function ApproveAuthorizationDialog({ target, onClose }: { target: Approv
               placeholder="e.g. 20"
               value={newSessions}
               onChange={(e) => setNewSessions(e.target.value)}
-              className="border-brand-blue/30 focus:border-brand-blue"
+              className="border-brand-text/30 focus:border-brand-text"
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="new-auth-date" className="text-brand-blue font-semibold">
+            <Label htmlFor="new-auth-date" className="text-brand-text font-semibold">
               Authorization Date
             </Label>
             <Input
@@ -260,15 +260,15 @@ export function ApproveAuthorizationDialog({ target, onClose }: { target: Approv
               type="date"
               value={newAuthDate}
               onChange={(e) => setNewAuthDate(e.target.value)}
-              className="border-brand-blue/30 focus:border-brand-blue"
+              className="border-brand-text/30 focus:border-brand-text"
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="new-insurance" className="text-brand-blue font-semibold">
+            <Label htmlFor="new-insurance" className="text-brand-text font-semibold">
               Insurance Company
             </Label>
             <Select value={newInsurance} onValueChange={setNewInsurance}>
-              <SelectTrigger id="new-insurance" className="border-brand-blue/30 focus:border-brand-blue">
+              <SelectTrigger id="new-insurance" className="border-brand-text/30 focus:border-brand-text">
                 <SelectValue placeholder="Select insurance company" />
               </SelectTrigger>
               <SelectContent>
@@ -282,25 +282,25 @@ export function ApproveAuthorizationDialog({ target, onClose }: { target: Approv
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="new-auth-valid-until" className="text-brand-blue font-semibold">
-              Authorization Valid Until <span className="text-gray-400 font-normal">(optional)</span>
+            <Label htmlFor="new-auth-valid-until" className="text-brand-text font-semibold">
+              Authorization Valid Until <span className="text-muted-foreground font-normal">(optional)</span>
             </Label>
-            <p className="text-xs text-gray-500">Staff will be alerted 1 week before this date to request a new authorization.</p>
+            <p className="text-xs text-muted-foreground">Staff will be alerted 1 week before this date to request a new authorization.</p>
             <Input
               id="new-auth-valid-until"
               type="date"
               value={newAuthValidUntil}
               onChange={(e) => setNewAuthValidUntil(e.target.value)}
-              className="border-brand-blue/30 focus:border-brand-blue"
+              className="border-brand-text/30 focus:border-brand-text"
             />
           </div>
-          <div className="rounded-lg bg-blue-50 border border-blue-200 p-3 text-sm text-blue-800">
+          <div className="rounded-lg bg-surface-2 border border-border p-3 text-sm text-brand-text">
             <strong>{countValid ? parsedCount : 0}</strong> new session rows will be created
             {initial ? ' as Authorization Period 1, numbered 1 onward.' : ', numbered sequentially from the last existing session.'}
             {' '}Sessions remaining will count down from the authorized total.
           </div>
           {initial && (
-            <label htmlFor="approval-received" className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer">
+            <label htmlFor="approval-received" className="flex items-start gap-2 text-sm text-foreground cursor-pointer">
               <Checkbox
                 id="approval-received"
                 checked={approvalReceived}
@@ -317,7 +317,7 @@ export function ApproveAuthorizationDialog({ target, onClose }: { target: Approv
           </Button>
           <Button
             type="submit"
-            className="flex-1 bg-green-600 hover:bg-green-700 text-white"
+            className="flex-1 bg-delta-up hover:bg-delta-up/90 text-card"
             disabled={!canSubmit}
           >
             {approveAuthorization.isPending ? (
@@ -517,7 +517,7 @@ export function PeriodExpiryControl({
         variant="outline"
         size="sm"
         onClick={() => setOpen(true)}
-        className={`bg-white text-slate-700 border-slate-300 hover:bg-slate-50 ${className}`}
+        className={`bg-card text-foreground border-border hover:bg-surface-2 ${className}`}
       >
         {expired ? <RotateCcw className="w-4 h-4" /> : <CalendarX className="w-4 h-4" />}
         {expired ? 'Restore Period' : 'Mark Expired'}
@@ -607,7 +607,7 @@ export function PeriodExpiryControl({
               <AlertDialogAction
                 disabled={!canConfirm}
                 onClick={(e) => { e.preventDefault(); confirm(); }}
-                className={expired ? '' : 'bg-slate-700 hover:bg-slate-800 text-white'}
+                className={expired ? '' : 'bg-foreground hover:bg-foreground/90 text-background'}
               >
                 {mutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
                 {expired ? 'Restore Period' : 'Mark Expired'}
@@ -727,7 +727,7 @@ export function CorrectPeriodCountControl({
         size="sm"
         onClick={openDialog}
         aria-label={`Correct session count for Authorization Period ${period}`}
-        className={`bg-white text-slate-700 border-slate-300 hover:bg-slate-50 ${className}`}
+        className={`bg-card text-foreground border-border hover:bg-surface-2 ${className}`}
       >
         <Pencil className="w-4 h-4" />
         Correct Count
@@ -735,20 +735,20 @@ export function CorrectPeriodCountControl({
       <Dialog open={open} onOpenChange={(nextOpen) => { if (!mutation.isPending) setOpen(nextOpen); }}>
         <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-brand-blue">Correct Sessions Authorized: Period {period}</DialogTitle>
+            <DialogTitle className="text-brand-text">Correct Sessions Authorized: Period {period}</DialogTitle>
             <DialogDescription>
               Authorization Period {period} for <strong>{patientName}</strong>. Only this period changes.
             </DialogDescription>
           </DialogHeader>
           <form noValidate onKeyDown={guardFormEnter} onSubmit={onFormSubmit(confirm)}>
           <div className="space-y-4 py-1">
-            <dl className="grid grid-cols-3 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-center text-sm">
-              <div><dt className="text-xs text-slate-500">Current</dt><dd className="font-semibold text-brand-blue">{authorized}</dd></div>
-              <div><dt className="text-xs text-slate-500">Completed</dt><dd className="font-semibold text-brand-blue">{completed}</dd></div>
-              <div><dt className="text-xs text-slate-500">Remaining</dt><dd className="font-semibold text-brand-blue">{expired ? 0 : Math.max(0, authorized - completed)}</dd></div>
+            <dl className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-surface-2 p-3 text-center text-sm">
+              <div><dt className="text-xs text-muted-foreground">Current</dt><dd className="font-semibold text-brand-text">{authorized}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Completed</dt><dd className="font-semibold text-brand-text">{completed}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Remaining</dt><dd className="font-semibold text-brand-text">{expired ? 0 : Math.max(0, authorized - completed)}</dd></div>
             </dl>
             {expired ? (
-              <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              <p role="alert" className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-sm text-warning">
                 Period {period} is marked Expired, so its count can&apos;t be corrected here. Restore the period first
                 (only possible while no newer period exists). Correcting a count never reactivates an expired period.
                 To record a visit that already happened in this period, use <strong>Add Missing Session</strong> on the
@@ -757,8 +757,8 @@ export function CorrectPeriodCountControl({
             ) : (
               <>
                 <div className="space-y-1.5">
-                  <Label htmlFor={`correct-count-${period}`} className="text-brand-blue font-semibold">
-                    Correct Sessions Authorized <span className="text-red-500">*</span>
+                  <Label htmlFor={`correct-count-${period}`} className="text-brand-text font-semibold">
+                    Correct Sessions Authorized <span className="text-delta-down">*</span>
                   </Label>
                   <Input
                     id={`correct-count-${period}`}
@@ -770,10 +770,10 @@ export function CorrectPeriodCountControl({
                     onChange={(e) => { setValue(e.target.value); setServerError(null); }}
                     disabled={mutation.isPending}
                   />
-                  <p className="text-xs text-slate-500" aria-live="polite">{hint}</p>
+                  <p className="text-xs text-muted-foreground" aria-live="polite">{hint}</p>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor={`correct-reason-${period}`}>Reason <span className="text-gray-400 font-normal">(optional, saved in history)</span></Label>
+                  <Label htmlFor={`correct-reason-${period}`}>Reason <span className="text-muted-foreground font-normal">(optional, saved in history)</span></Label>
                   <Textarea
                     id={`correct-reason-${period}`}
                     value={reason}
@@ -784,15 +784,15 @@ export function CorrectPeriodCountControl({
                     placeholder="e.g. Payer approval letter lists 20 sessions, not 16"
                     disabled={mutation.isPending}
                   />
-                  <p id={`correct-reason-hint-${period}`} className="text-xs text-slate-500">Enter adds a new line. {MOD_ENTER_HINT}.</p>
+                  <p id={`correct-reason-hint-${period}`} className="text-xs text-muted-foreground">Enter adds a new line. {MOD_ENTER_HINT}.</p>
                 </div>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   Completed sessions, dates of service, statuses, workflow fields and payment amounts are kept.
                 </p>
               </>
             )}
             {serverError && (
-              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{serverError}</p>
+              <p role="alert" className="rounded-lg border border-destructive/30 bg-delta-down-soft p-3 text-sm text-delta-down">{serverError}</p>
             )}
           </div>
           <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row">
@@ -800,7 +800,7 @@ export function CorrectPeriodCountControl({
               {expired ? 'Close' : 'Cancel'}
             </Button>
             {!expired && (
-              <Button type="submit" className="flex-1 bg-brand-blue hover:bg-brand-blue/90 text-white" disabled={!canConfirm}>
+              <Button type="submit" className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground" disabled={!canConfirm}>
                 {mutation.isPending && <Loader2 className="w-4 h-4 animate-spin mr-1" />}
                 Save Correction
               </Button>

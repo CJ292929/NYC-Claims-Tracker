@@ -32,7 +32,7 @@ export function AuthAlertInsuranceFilter({
     <CommandItem key={o.name} value={o.name} keywords={o.aliases} onSelect={() => pick(o.name)} className="text-xs">
       <Check className={`w-3.5 h-3.5 ${selected === o.name ? 'opacity-100' : 'opacity-0'}`} />
       <span className="flex-1 min-w-0 truncate">{o.name}</span>
-      <span className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-700">{o.count}</span>
+      <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-foreground">{o.count}</span>
     </CommandItem>
   );
 
@@ -45,7 +45,7 @@ export function AuthAlertInsuranceFilter({
           role="combobox"
           aria-expanded={open}
           aria-label={`Filter authorization alerts by insurance: ${selected || 'All Insurances'}`}
-          className="h-8 w-full sm:w-56 justify-between text-xs font-medium text-brand-blue"
+          className="h-8 w-full sm:w-56 justify-between text-xs font-medium text-brand-text"
         >
           <span className="truncate">{selected || 'All Insurances'}</span>
           <ChevronsUpDown className="w-3.5 h-3.5 opacity-50 shrink-0" />
@@ -60,7 +60,7 @@ export function AuthAlertInsuranceFilter({
               <CommandItem value="__all__" keywords={['All Insurances']} onSelect={() => pick('')} className="text-xs">
                 <Check className={`w-3.5 h-3.5 ${selected === '' ? 'opacity-100' : 'opacity-0'}`} />
                 <span className="flex-1">All Insurances</span>
-                <span className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-700">{totalCount}</span>
+                <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-foreground">{totalCount}</span>
               </CommandItem>
             </CommandGroup>
             {catalog.length > 0 && <CommandGroup heading="Insurance companies">{catalog.map(item)}</CommandGroup>}

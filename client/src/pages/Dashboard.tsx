@@ -49,7 +49,8 @@ import { VisitAuthStatusSelect, type RowAuthStatus } from '@/components/dashboar
 import { ClearDateOfServiceDialog } from '@/components/dashboard/ClearDateOfServiceDialog';
 import { AuthorizationSessionsSection } from '@/components/dashboard/AuthorizationSessionsSection';
 import { getPeriodMetrics } from '@shared/authPeriodMetrics';
-import { deriveDashboardKpis } from '@/lib/dashboardOverview';
+import { deriveAuthorizationOverviewMetrics } from '@/lib/authorizationOverview';
+import { DashboardOverview } from '@/components/dashboard/DashboardOverview';
 import { createSingleFlightGuard } from '@/lib/concurrencyGuards';
 import { guardFormEnter, inlineKeyIntent, onFormSubmit } from '@/lib/keyboardEntry';
 import { ClaimImportDialog } from '@/components/claims/ClaimImportDialog';
@@ -1130,13 +1131,6 @@ export default function Dashboard() {
   // filter as the active list (previously ignored the filter entirely).
   const completedPatients = activePatients.filter(p => completedSet.has(p.id) && matchesPatientFilters(p, filterScope));
 
-  // ── Patients Overview (unfiltered — population-wide, not scoped to the
-  // Insurance/Claims Status filters used by Records/Discharged) ────────────
-  const overviewCompletedPatients = useMemo(
-    () => activePatients.filter(p => completedSet.has(p.id)),
-    [activePatients, completedSet]
-  );
-
   // Patient Overview KPI row only: mutually-exclusive Total/Active/Completed/
   // Discharged categories (Active here excludes Completed, unlike the shared
   // `activePatients` variable above, which the Dashboard's C6F KPI and other
@@ -1150,25 +1144,17 @@ export default function Dashboard() {
     [patients]
   );
 
-  // Dashboard KPI row — clinic-wide only, independent of selectedPatientId /
-  // activePatient / the Insurance & Claims Status UI filters. authAlerts and
-  // getFollowUpClaims are the same tRPC procedures Needs Attention already
-  // uses (queried here unfiltered, i.e. no insurance scope, for a true
-  // clinic-wide count); react-query dedupes the authAlerts call against
-  // AuthAlertPanel's own identical query below.
+  // P4-P54: the Dashboard KPI cards read dashboard.metrics (DashboardOverview).
+  // authAlerts stays here for the open patient's hold banner / Hold Request
+  // scope and the Attention page's on-hold count; react-query dedupes it
+  // against AuthAlertPanel's own identical query.
   const { data: dashboardAuthAlerts = [] } = trpc.visits.authAlerts.useQuery();
   // The open patient's row of the same query — drives the hold banner and Hold Request scope.
   const activeAuthSummary = activePatient ? dashboardAuthAlerts.find(a => a.patientId === activePatient.id) ?? null : null;
-  const { data: dashboardFollowUpClaims = [] } = trpc.claims.getFollowUpClaims.useQuery({}, { enabled: canAccessClaims });
+  const heldRequestCount = useMemo(() => deriveAuthorizationOverviewMetrics(dashboardAuthAlerts).onHold, [dashboardAuthAlerts]);
   // Rows shown on /patients/records: the Completed Patients card's view
   // narrows to the same completedSet the KPI counts.
   const recordsListPatients = recordsCompletedView ? filteredPatients.filter(p => completedSet.has(p.id)) : filteredPatients;
-  const dashboardKpis = useMemo(() => deriveDashboardKpis({
-    activePatientCount: activePatients.length,
-    authAlerts: dashboardAuthAlerts,
-    followUpClaimCount: dashboardFollowUpClaims.length,
-    completedPatientCount: overviewCompletedPatients.length,
-  }), [activePatients, dashboardAuthAlerts, dashboardFollowUpClaims, overviewCompletedPatients]);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
 
@@ -3231,7 +3217,7 @@ export default function Dashboard() {
   const addPatientAction = (
     <Dialog open={showAddPatient} onOpenChange={setShowAddPatient}>
       <DialogTrigger asChild>
-        <Button size="sm" className="gap-1.5 bg-brand-gold hover:bg-brand-gold-dark text-brand-blue font-semibold">
+        <Button size="sm" className="gap-1.5 bg-action hover:bg-action/90 text-action-foreground font-semibold">
           <Plus className="w-4 h-4" />
           <span className="hidden sm:inline">Add Patient</span>
         </Button>
@@ -3708,7 +3694,7 @@ export default function Dashboard() {
           {/* Held requests are excluded above and live on their own page. */}
           <Button variant="outline" size="sm" onClick={() => navigate('/authorizations/on-hold')}>
             <PauseCircle className="w-4 h-4 text-amber-600" />
-            View requests on hold ({dashboardKpis.pendingAuthorizationRequest})
+            View requests on hold ({heldRequestCount})
           </Button>
         </div>
         {bulkUploadDialog}
@@ -3839,34 +3825,22 @@ export default function Dashboard() {
       {/* Main Content */}
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 py-5 space-y-5">
 
-        {/* KPI Cards — clinic-wide only; see dashboardKpis above */}
-        {/* Every card links to the list its number counts (same source and
-            classification) - navigation only, never a state change. */}
-        {/* P4-P49B: 2 columns on mobile; an odd last (5th) card spans both below 640px. */}
-        <div data-testid="dashboard-kpi-grid" className={`grid grid-cols-2 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 lg:grid-cols-3 ${canAccessClaims ? 'xl:grid-cols-5' : 'xl:grid-cols-4'} gap-3`}>
-          {[
-            { icon: <Users className="w-4 h-4 text-brand-blue" />, label: 'Active Patients', value: dashboardKpis.activePatients, sub: 'Currently active, all insurances', tone: 'navy' as const, href: '/patients/records?scope=all' },
-            { icon: <AlertTriangle className="w-4 h-4 text-destructive" />, label: 'Authorization Attention', value: dashboardKpis.authorizationAttention, sub: 'Needs action, all insurances', tone: 'destructive' as const, href: '/authorizations/attention' },
-            { icon: <PauseCircle className="w-4 h-4 text-amber-600" />, label: 'Pending Authorization Request', value: dashboardKpis.pendingAuthorizationRequest, sub: 'On hold — request deferred', tone: 'gold' as const, href: '/authorizations/on-hold' },
-            // Claims KPI requires Claims access (P4-P25).
-            ...(canAccessClaims ? [{ icon: <AlertCircle className="w-4 h-4 text-brand-gold-dark" />, label: 'Claims Follow-Up', value: dashboardKpis.claimsFollowUp, sub: 'Unresolved, all insurances', tone: 'gold' as const, href: '/claims/follow-up' }] : []),
-            { icon: <CheckCircle2 className="w-4 h-4 text-brand-gold-dark" />, label: 'Completed Patients', value: dashboardKpis.completedPatients, sub: 'Sessions exhausted', tone: 'gold' as const, href: '/patients/records?scope=all&view=completed' },
-          ].map(({ icon, label, value, sub, tone, href }) => (
-            <MetricCard key={label} icon={icon} label={label} value={value} sub={sub} tone={tone} href={href} />
-          ))}
-        </div>
+        {/* P4-P54: KPI row + patient trend chart, both from dashboard.metrics
+            (one server source). Every card still links to the list its
+            number counts - navigation only, never a state change. Claims
+            Follow-Up is Admin/Owner only (the endpoint omits it for Staff). */}
+        <DashboardOverview canAccessClaims={canAccessClaims} />
 
         {/* ─── Needs Attention ────────────────────────────────────────────── */}
-        <section>
+        <section data-testid="dashboard-needs-attention">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground mb-2">Needs Attention</h2>
           {/* items-start: each column keeps its own height — stretching the
               shorter column to the taller one left a large empty card body. */}
           {/* P4-P49: 4/12 : 8/12 up to 1536px, 5/12 : 7/12 above, so the
               follow-up preview table fits unclipped at 1366 and 1920. */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:items-start">
-            <div className={`${canAccessClaims ? 'lg:col-span-4 2xl:col-span-5' : 'lg:col-span-12'} space-y-4`}>
+            <div className={canAccessClaims ? 'lg:col-span-4 2xl:col-span-5' : 'lg:col-span-12'}>
               <AuthAlertPanel onSelectPatient={(id) => selectPatient(id, '/visits')} insurance={authAlertInsurance} onInsuranceChange={setAuthAlertInsurance} />
-              <AuthorizationHoldsPanel onSelectPatient={(id) => selectPatient(id, '/visits')} />
             </div>
             {canAccessClaims && (
             <div className="lg:col-span-8 2xl:col-span-7">
@@ -3882,6 +3856,11 @@ export default function Dashboard() {
             </div>
             )}
           </div>
+        </section>
+
+        {/* ─── Authorization Requests on Hold (P4-P54: own full-width row) ── */}
+        <section data-testid="dashboard-on-hold">
+          <AuthorizationHoldsPanel onSelectPatient={(id) => selectPatient(id, '/visits')} />
         </section>
       </div>
 

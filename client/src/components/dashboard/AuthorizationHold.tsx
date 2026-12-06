@@ -48,7 +48,7 @@ export function HoldRequestButton({ onClick, className = 'h-7 text-xs' }: { onCl
       size="sm"
       variant="outline"
       onClick={(e) => { e.stopPropagation(); onClick(); }}
-      className={`${className} border-amber-300 text-amber-800 hover:bg-amber-50`}
+      className={`${className} border-warning text-warning hover:bg-warning-soft`}
     >
       <PauseCircle className="w-3 h-3" /> Hold Request
     </Button>
@@ -116,12 +116,12 @@ export function HoldAuthorizationRequestDialog({ target, onClose }: { target: Ho
             {reason.length > 0 && !normalized ? 'Enter a reason, not just spaces.' : `${reason.trim().length}/${HOLD_REASON_MAX} · ${MOD_ENTER_HINT}`}
           </p>
           {failure && (
-            <p role="alert" className="text-xs font-medium text-red-700 bg-red-50 rounded px-2 py-1.5">{failure}</p>
+            <p role="alert" className="text-xs font-medium text-delta-down bg-delta-down-soft rounded px-2 py-1.5">{failure}</p>
           )}
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={hold.isPending}>Cancel</Button>
-          <Button type="submit" disabled={!normalized || hold.isPending} className="bg-brand-blue text-white hover:bg-brand-blue-dark">
+          <Button type="submit" disabled={!normalized || hold.isPending} className="bg-primary text-primary-foreground hover:bg-primary/90">
             {hold.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Hold Request
           </Button>
         </DialogFooter>
@@ -167,7 +167,7 @@ export function ReleaseAuthorizationHoldDialog({ target, onClose }: { target: Re
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={release.isPending}>Cancel</Button>
-          <Button onClick={submit} disabled={release.isPending} className="bg-brand-blue text-white hover:bg-brand-blue-dark">
+          <Button onClick={submit} disabled={release.isPending} className="bg-primary text-primary-foreground hover:bg-primary/90">
             {release.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Remove Hold
           </Button>
         </DialogFooter>
@@ -180,7 +180,7 @@ export function ReleaseAuthorizationHoldDialog({ target, onClose }: { target: Re
 export function HoldDetails({ hold }: { hold: AuthorizationRequestHoldInfo }) {
   return (
     <div className="text-xs text-muted-foreground space-y-0.5">
-      <p className="text-brand-blue break-words"><span className="font-semibold">Reason:</span> {hold.reason}</p>
+      <p className="text-brand-text break-words"><span className="font-semibold">Reason:</span> {hold.reason}</p>
       <p>Held {formatTimestamp(hold.heldAt)} by {hold.heldByDisplay}</p>
     </div>
   );
@@ -201,8 +201,8 @@ export function AuthorizationHoldsPanel({ onSelectPatient }: { onSelectPatient: 
   return (
     <Card className="border-border shadow-sm rounded-xl flex flex-col py-0 gap-0 overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3 [.border-b]:pb-3">
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-brand-blue">
-          <PauseCircle className="w-4 h-4 text-amber-600" />
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-brand-text">
+          <PauseCircle className="w-4 h-4 text-warning" />
           Authorization Requests on Hold
         </CardTitle>
         <Badge variant="secondary" className="rounded-full min-w-5 h-5 px-1.5 justify-center" aria-label={`${effectiveCount} on hold`}>
@@ -216,9 +216,9 @@ export function AuthorizationHoldsPanel({ onSelectPatient }: { onSelectPatient: 
       )}
       <CardContent className="p-0 max-h-[350px] overflow-y-auto">
         {error ? (
-          <p className="p-4 text-sm text-red-700">Could not load holds. Please refresh.</p>
+          <p className="p-4 text-sm text-delta-down">Could not load holds. Please refresh.</p>
         ) : isLoading ? (
-          <div className="p-3"><div className="h-12 rounded-lg bg-gray-100 animate-pulse" /></div>
+          <div className="p-3"><div className="h-12 rounded-lg bg-surface-2 animate-pulse" /></div>
         ) : held.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">No authorization requests are on hold.</p>
         ) : (
@@ -230,7 +230,7 @@ export function AuthorizationHoldsPanel({ onSelectPatient }: { onSelectPatient: 
                 <li key={a.patientId} className="px-3 py-2 space-y-1">
                   <div className="flex items-start justify-between gap-2">
                     <button onClick={() => onSelectPatient(a.patientId)} className="min-w-0 text-left">
-                      <p className="font-semibold text-sm text-brand-blue truncate">{a.patientName}</p>
+                      <p className="font-semibold text-sm text-brand-text truncate">{a.patientName}</p>
                       <p className="text-xs text-muted-foreground truncate">
                         {a.insurance || '—'} · {hold.authPeriod === null ? 'Initial request' : `Period ${hold.authPeriod}`}
                       </p>
@@ -246,7 +246,7 @@ export function AuthorizationHoldsPanel({ onSelectPatient }: { onSelectPatient: 
                   </div>
                   <HoldDetails hold={hold} />
                   {superseded && (
-                    <p className="text-xs font-medium text-amber-800 bg-amber-50 rounded px-2 py-1">
+                    <p className="text-xs font-medium text-warning bg-warning-soft rounded px-2 py-1">
                       Superseded: a newer authorization period exists, so this hold no longer hides any alert.
                     </p>
                   )}
