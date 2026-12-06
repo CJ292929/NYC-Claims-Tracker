@@ -771,10 +771,10 @@ describeDb("Historical session backfill through the real app + PostgREST + Postg
         await q(`INSERT INTO visit_records (patient_id, sessions_authorized, sessions_remaining, session_number, auth_period, auth_status)
                  VALUES ($1, $2, $2, $3, 4, 'approved')`, [p, n4, i]);
       }
-      await q(`INSERT INTO claims_records(patient_id, auth_period, date_of_service, cpt_codes, charge_amount, insurance_reimbursement, payment_received, payment_date, patient_amount_due, patient_amount_paid)
+      await q(`INSERT INTO claims_records(patient_id, auth_period, date_of_service, cpt_codes, charge_amount, insurance_reimbursement, payment_received, claim_submitted_date, patient_amount_due, patient_amount_paid)
         VALUES ($1,3,'2026-05-19','97110',25,NULL,NULL,NULL,NULL,NULL),
-               ($1,3,'2026-05-26','97110',100,80,80,'2026-07-01',20,20), ($1,3,'2026-05-26','97140',50,40,40,'2026-07-01',10,NULL),
-               ($1,3,'2026-06-02','97110',100,75,75,'2026-07-15',25,25), ($1,3,'2026-06-03','97530',60,NULL,NULL,NULL,NULL,NULL)`, [p]);
+               ($1,3,'2026-05-26','97110',100,80,80,'2026-06-01',20,20), ($1,3,'2026-05-26','97140',50,40,40,'2026-06-01',10,NULL),
+               ($1,3,'2026-06-02','97110',100,75,75,'2026-06-05',25,25), ($1,3,'2026-06-03','97530',60,NULL,NULL,NULL,NULL,NULL)`, [p]);
       return p;
     }
     /** Payload built exactly as the dialog builds it: visits from listByPatient,
@@ -823,7 +823,7 @@ describeDb("Historical session backfill through the real app + PostgREST + Postg
       expect(await visitMoney(p)).toEqual(moneyBefore);
       const claimsAfter = await claimRows(p);
       expect(claimsAfter).toHaveLength(claimsBefore.length);
-      const PAYMENT_FIELDS = ["charge_amount", "insurance_billed", "insurance_reimbursement", "payment_received", "payment_date",
+      const PAYMENT_FIELDS = ["charge_amount", "insurance_billed", "insurance_reimbursement", "payment_received",
         "patient_amount_due", "patient_amount_paid", "claim_status", "claim_submitted_date", "cpt_codes", "date_of_service", "id"];
       for (let i = 0; i < claimsAfter.length; i++) {
         for (const f of PAYMENT_FIELDS) expect(claimsAfter[i][f]).toEqual(claimsBefore[i][f]);
