@@ -53,6 +53,9 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
   const viewState = getClaimsFollowUpViewState({ isLoading, isError, data: followUpClaims });
   const visibleClaims = previewLimit != null ? followUpClaims.slice(0, previewLimit) : followUpClaims;
   const isPreview = visibleClaims.length < followUpClaims.length;
+  // P4-P49: the Dashboard preview drops Submitted and Reimbursed so the
+  // table fits its column unclipped; the full page keeps every column.
+  const compactColumns = previewLimit != null;
 
   const handleResolve = (e: React.MouseEvent, claimId: string) => {
     e.stopPropagation();
@@ -170,16 +173,16 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
 
             {/* Wide desktop: compact table */}
             <div className="hidden xl:block overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="w-full text-xs" data-testid="follow-up-table">
                 <thead className="sticky top-0 bg-brand-cream/70 backdrop-blur z-10">
                   <tr className="text-left text-[10px] font-semibold uppercase tracking-wide text-brand-blue">
                     <th className="px-3 py-2">Patient</th>
                     <th className="px-3 py-2">DOS</th>
                     <th className="px-3 py-2">CPT</th>
                     <th className="px-3 py-2">Insurance</th>
-                    <th className="px-3 py-2">Submitted</th>
+                    {!compactColumns && <th className="px-3 py-2">Submitted</th>}
                     <th className="px-3 py-2 text-right">Charged</th>
-                    <th className="px-3 py-2 text-right">Reimbursed</th>
+                    {!compactColumns && <th className="px-3 py-2 text-right">Reimbursed</th>}
                     <th className="px-3 py-2">Status</th>
                     <th className="px-3 py-2 text-right sticky right-0 bg-brand-cream">Action</th>
                   </tr>
@@ -206,16 +209,20 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
                           {formatDateOrDash(claim.dateOfService)}
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap text-gray-600">{claim.cptCodes || '—'}</td>
-                        <td className="px-3 py-2 whitespace-nowrap text-gray-600 max-w-[140px] truncate">{claim.insurance}</td>
+                        <td className="px-3 py-2 whitespace-nowrap text-gray-600 max-w-[140px] truncate" title={claim.insurance ?? undefined}>{claim.insurance}</td>
+                        {!compactColumns && (
                         <td className="px-3 py-2 whitespace-nowrap text-gray-600">
                           {formatDateOrDash(claim.claimSubmittedDate)}
                         </td>
+                        )}
                         <td className="px-3 py-2 whitespace-nowrap text-right font-medium text-gray-700">
                           {formatChargeAmount(claim.chargeAmount)}
                         </td>
+                        {!compactColumns && (
                         <td className="px-3 py-2 whitespace-nowrap text-right font-medium text-gray-700">
                           {formatReimbursement(claim.insuranceReimbursement)}
                         </td>
+                        )}
                         <td className="px-3 py-2 whitespace-nowrap">
                           <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold capitalize ${s.badge}`}>{status}</span>
                         </td>

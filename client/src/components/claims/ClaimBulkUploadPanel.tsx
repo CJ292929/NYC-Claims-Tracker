@@ -38,7 +38,9 @@ export function ClaimBulkUploadPanel({ kind, onPdfs, onCsv, onAppliedPending }: 
 
   return (
     <div className="space-y-4" data-testid={`claim-bulk-panel-${kind}`}>
-      <div className="rounded-lg border-2 border-dashed border-brand-cream-dark p-4 text-center">
+      {/* P4-P49: side by side from 1024px (wide dialog), stacked below. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-stretch" data-testid={`claim-bulk-columns-${kind}`}>
+      <div className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-brand-cream-dark p-4 text-center" data-testid={`claim-bulk-pdf-section-${kind}`}>
         <input
           ref={inputRef}
           type="file"
@@ -60,9 +62,10 @@ export function ClaimBulkUploadPanel({ kind, onPdfs, onCsv, onAppliedPending }: 
         <p className="mt-2 text-xs text-muted-foreground">{copy.help}</p>
       </div>
 
-      <div className="rounded-lg border border-border bg-muted/30 p-3">
+      <div className="rounded-lg border border-border bg-muted/30 p-3" data-testid={`claim-bulk-csv-section-${kind}`}>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Or import a CSV</p>
         <ClaimCsvTemplatePanel kind={kind} onFile={onCsv} />
+      </div>
       </div>
 
       {kind === "eob" && <PendingEobPanel onApplied={onAppliedPending} />}

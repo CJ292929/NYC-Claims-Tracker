@@ -27,14 +27,15 @@ export function MetricCard({
   href?: string;
 }) {
   const card = (
-    <Card className={cn('border-brand-cream-dark shadow-sm hover:shadow-md transition-shadow h-full', href && 'group-hover:border-brand-blue/40 group-hover:shadow-md')}>
-      <CardContent className="p-4 sm:p-5">
-        <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+    <Card className={cn('border-brand-cream-dark shadow-sm hover:shadow-md transition-shadow h-full py-0 gap-0', href && 'group-hover:border-brand-blue/40 group-hover:shadow-md')}>
+      {/* P4-P49: compact (~76px) — icon + label, number, one short sub-line. */}
+      <CardContent className="px-3.5 py-2.5" data-testid="metric-card-body">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground min-w-0">
           {icon}
-          <span>{label}</span>
+          <span className="truncate" title={label}>{label}</span>
         </div>
-        <div className={cn('text-2xl sm:text-3xl font-bold mt-1.5', TONE_CLASS[tone])}>{value}</div>
-        {sub && <p className="text-xs text-muted-foreground mt-1">{sub}</p>}
+        <div className={cn('text-2xl font-bold leading-tight mt-0.5', TONE_CLASS[tone])}>{value}</div>
+        {sub && <p className="text-[11px] leading-tight text-muted-foreground truncate" title={sub}>{sub}</p>}
       </CardContent>
     </Card>
   );

@@ -227,7 +227,7 @@ export function AuthorizationHoldsPanel({ onSelectPatient }: { onSelectPatient: 
               const hold = a.hold!;
               const superseded = isHoldSuperseded(a);
               return (
-                <li key={a.patientId} className="px-3 py-2.5 space-y-1.5">
+                <li key={a.patientId} className="px-3 py-2 space-y-1">
                   <div className="flex items-start justify-between gap-2">
                     <button onClick={() => onSelectPatient(a.patientId)} className="min-w-0 text-left">
                       <p className="font-semibold text-sm text-brand-blue truncate">{a.patientName}</p>

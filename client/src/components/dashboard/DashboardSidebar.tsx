@@ -15,7 +15,8 @@ import {
   History,
   AlertCircle,
 } from 'lucide-react';
-import logoIcon from '@/assets/logos/logo-icon.png';
+// P4-P49: the Claims house artwork already served from client/public (PR #98).
+const CLAIMS_LOGO_SRC = '/icon-192.png';
 
 export type NavSection =
   | 'dashboard'
@@ -189,8 +190,8 @@ export function SidebarNav({
 
   return (
     <div className="flex h-full flex-col bg-brand-blue text-white">
-      <div className="flex items-center gap-2.5 px-5 py-5 border-b border-white/10">
-        <img src={logoIcon} alt="" className="w-8 h-8 object-contain shrink-0" />
+      <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
+        <img src={CLAIMS_LOGO_SRC} alt="NYC Home Rehab Claims" width={40} height={40} className="w-10 h-10 rounded-lg object-contain shrink-0" data-testid="sidebar-claims-logo" />
         <div className="min-w-0">
           <p className="text-sm font-semibold leading-tight truncate">NYC Home Rehab Claims</p>
           <p className="text-[11px] text-white/60 leading-tight truncate">Authorization &amp; Claims Tracker</p>

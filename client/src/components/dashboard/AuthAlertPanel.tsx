@@ -145,7 +145,7 @@ export function AuthAlertPanel({
           </p>
         </div>
       )}
-      <CardContent className="p-0 overflow-y-auto max-h-[350px]">
+      <CardContent className="p-0 overflow-y-auto max-h-[440px]" data-testid="auth-alert-list">
         {error ? (
           <div className="flex items-start gap-2.5 p-4 text-sm">
             <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
@@ -177,40 +177,45 @@ export function AuthAlertPanel({
               const isRequesting = requestingId === alert.patientId;
               const alreadyPending = alert.authStatus === 'pending';
               return (
-                <div key={alert.patientId} className={cfg.cardClass}>
-                  <button onClick={() => onSelectPatient(alert.patientId)} className="w-full text-left px-3 py-2.5">
-                    <div className="flex items-start gap-2">
-                      <span className={`mt-0.5 shrink-0 ${cfg.iconClass}`}>{cfg.icon}</span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="font-semibold text-sm text-brand-blue truncate">{alert.patientName}</p>
-                          {alert.periodExpired ? (
-                            <span className="shrink-0 text-xs font-semibold text-slate-600">
-                              {alert.unusedExpiredSessions > 0 ? `${alert.unusedExpiredSessions} unused · expired` : 'Expired'}
-                            </span>
-                          ) : alert.sessionsRemaining !== null && (
-                            <span className="shrink-0 text-xs font-semibold text-gray-600">{alert.sessionsRemaining} left</span>
-                          )}
+                // P4-P49: one compact row — identity on the left; remaining
+                // count and the same (smaller) action buttons on the right.
+                <div key={alert.patientId} className={`${cfg.cardClass} flex flex-wrap items-center gap-x-2 gap-y-1 pr-3`} data-testid="auth-alert-row">
+                  <button onClick={() => onSelectPatient(alert.patientId)} className="flex-1 min-w-[10rem] text-left pl-3 py-1.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`shrink-0 ${cfg.iconClass}`}>{cfg.icon}</span>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm leading-tight text-brand-blue truncate">{alert.patientName}</p>
+                        <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
+                          <span className="text-xs text-muted-foreground truncate">{alert.insurance}</span>
+                          <span className={`shrink-0 px-1.5 py-px rounded text-[10px] font-semibold whitespace-nowrap ${cfg.badgeClass}`}>
+                            {alert.authExpiryWarning ? 'Auth Expiring Soon' : cfg.label}
+                          </span>
                         </div>
-                        <p className="text-xs text-muted-foreground truncate">{alert.insurance}</p>
-                        <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${cfg.badgeClass}`}>
-                          {alert.authExpiryWarning ? 'Auth Expiring Soon' : cfg.label}
-                        </span>
                       </div>
                     </div>
                   </button>
-                  <AuthorizationActionButtons
-                    className="px-3 pb-1.5 flex gap-2"
-                    authPending={alreadyPending}
-                    requesting={isRequesting}
-                    onMarkRequested={() => markRequested(alert.patientId)}
-                    onApprove={() => setApproveDialogPatient({ id: alert.patientId, name: alert.patientName, insurance: alert.insurance ?? '' })}
-                  />
-                  <div className="px-3 pb-2.5">
-                    <HoldRequestButton
-                      className="h-7 text-xs w-full"
-                      onClick={() => setHoldTarget({ patientId: alert.patientId, patientName: alert.patientName, authPeriod: alert.authPeriod })}
-                    />
+                  <div className="ml-auto flex shrink-0 flex-col items-end gap-1 py-1.5">
+                    {alert.periodExpired ? (
+                      <span className="text-xs font-semibold leading-tight text-slate-600">
+                        {alert.unusedExpiredSessions > 0 ? `${alert.unusedExpiredSessions} unused · expired` : 'Expired'}
+                      </span>
+                    ) : alert.sessionsRemaining !== null && (
+                      <span className="text-xs font-semibold leading-tight text-gray-600">{alert.sessionsRemaining} left</span>
+                    )}
+                    <div className="flex items-center gap-1.5">
+                      <AuthorizationActionButtons
+                        className="flex gap-1.5"
+                        buttonClassName="h-6 px-2 text-[11px]"
+                        authPending={alreadyPending}
+                        requesting={isRequesting}
+                        onMarkRequested={() => markRequested(alert.patientId)}
+                        onApprove={() => setApproveDialogPatient({ id: alert.patientId, name: alert.patientName, insurance: alert.insurance ?? '' })}
+                      />
+                      <HoldRequestButton
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() => setHoldTarget({ patientId: alert.patientId, patientName: alert.patientName, authPeriod: alert.authPeriod })}
+                      />
+                    </div>
                   </div>
                 </div>
               );

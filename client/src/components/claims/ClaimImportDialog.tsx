@@ -487,7 +487,7 @@ export function ClaimImportDialog(props: ClaimImportDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={o => { if (!o && anySaving) return; onOpenChange(o); }}>
-      <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-6xl max-h-[92vh] overflow-y-auto rounded-2xl p-4 sm:p-6">
+      <DialogContent size="wide" className="rounded-2xl p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-brand-blue">
             <FileUp className="w-5 h-5 text-brand-gold" /> {title}
