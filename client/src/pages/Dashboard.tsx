@@ -3860,14 +3860,15 @@ export default function Dashboard() {
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground mb-2">Needs Attention</h2>
           {/* items-start: each column keeps its own height — stretching the
               shorter column to the taller one left a large empty card body. */}
-          {/* P4-P49: 5/12 : 7/12 so the follow-up preview table fits unclipped. */}
+          {/* P4-P49: 4/12 : 8/12 up to 1536px, 5/12 : 7/12 above, so the
+              follow-up preview table fits unclipped at 1366 and 1920. */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:items-start">
-            <div className={`${canAccessClaims ? 'lg:col-span-5' : 'lg:col-span-12'} space-y-4`}>
+            <div className={`${canAccessClaims ? 'lg:col-span-4 2xl:col-span-5' : 'lg:col-span-12'} space-y-4`}>
               <AuthAlertPanel onSelectPatient={(id) => selectPatient(id, '/visits')} insurance={authAlertInsurance} onInsuranceChange={setAuthAlertInsurance} />
               <AuthorizationHoldsPanel onSelectPatient={(id) => selectPatient(id, '/visits')} />
             </div>
             {canAccessClaims && (
-            <div className="lg:col-span-7">
+            <div className="lg:col-span-8 2xl:col-span-7">
               {/* Clinic-wide (no insurance scope), the same rows the Claims
                   Follow-Up KPI counts. It used to take selectedInsurance — the
                   Patient Records filter, which defaults to "Aetna" and follows

@@ -180,7 +180,7 @@ export function AuthAlertPanel({
                 // P4-P49: one compact row — identity on the left; remaining
                 // count and the same (smaller) action buttons on the right.
                 <div key={alert.patientId} className={`${cfg.cardClass} flex flex-wrap items-center gap-x-2 gap-y-1 pr-3`} data-testid="auth-alert-row">
-                  <button onClick={() => onSelectPatient(alert.patientId)} className="flex-1 min-w-[10rem] text-left pl-3 py-1.5">
+                  <button onClick={() => onSelectPatient(alert.patientId)} className="flex-1 min-w-[9rem] text-left pl-3 py-1.5">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className={`shrink-0 ${cfg.iconClass}`}>{cfg.icon}</span>
                       <div className="min-w-0">
@@ -194,7 +194,7 @@ export function AuthAlertPanel({
                       </div>
                     </div>
                   </button>
-                  <div className="ml-auto flex shrink-0 flex-col items-end gap-1 py-1.5">
+                  <div className="ml-auto flex shrink-0 items-center gap-2 py-1.5">
                     {alert.periodExpired ? (
                       <span className="text-xs font-semibold leading-tight text-slate-600">
                         {alert.unusedExpiredSessions > 0 ? `${alert.unusedExpiredSessions} unused · expired` : 'Expired'}
