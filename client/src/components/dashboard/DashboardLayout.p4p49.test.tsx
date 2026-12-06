@@ -132,6 +132,7 @@ describe("P4-P49 compact dashboard layout", () => {
     const label = screen.getByTestId("metric-card-label");
     expect(label.textContent).toBe("Pending Authorization Request");
     expect(label.className).toContain("line-clamp-2");
+    expect(label.className).toContain("max-sm:line-clamp-3");
     expect(label.className).not.toContain("truncate");
     expect(screen.getByRole("link").className).toContain("h-full");
   });
