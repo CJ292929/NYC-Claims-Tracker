@@ -98,7 +98,7 @@ export function DashboardShell({
 
       {/* Mobile sidebar drawer */}
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-        <SheetContent side="left" className="w-72 p-0 border-0 [&>button]:text-white">
+        <SheetContent side="left" className="w-72 p-0 border-0 [&>button]:text-sidebar-foreground">
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <SidebarNav
             activeSection={activeSection}
