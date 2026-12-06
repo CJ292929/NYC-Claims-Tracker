@@ -28,58 +28,58 @@ const URGENCY_CONFIG = {
     label: 'Authorization Denied',
     sublabel: 'Authorization requires attention',
     icon: <AlertCircle className="w-4 h-4" />,
-    cardClass: 'border-l-4 border-red-600 bg-red-50',
-    badgeClass: 'bg-red-100 text-red-700',
-    iconClass: 'text-red-700',
+    cardClass: 'border-l-4 border-destructive bg-delta-down-soft/50',
+    badgeClass: 'bg-delta-down-soft text-delta-down',
+    iconClass: 'text-delta-down',
   },
   // P4-P31: manually marked Expired — not Denied, not Sessions Exhausted.
   expired: {
     label: 'Authorization Expired',
     sublabel: 'Request a new authorization',
     icon: <CalendarX className="w-4 h-4" />,
-    cardClass: 'border-l-4 border-slate-500 bg-slate-50',
-    badgeClass: 'bg-slate-200 text-slate-800',
-    iconClass: 'text-slate-600',
+    cardClass: 'border-l-4 border-muted-foreground bg-surface-2',
+    badgeClass: 'bg-muted text-foreground',
+    iconClass: 'text-muted-foreground',
   },
   exhausted: {
     label: 'Sessions Exhausted',
     sublabel: 'Request authorization ASAP',
     icon: <XCircle className="w-4 h-4" />,
-    cardClass: 'border-l-4 border-red-500 bg-red-50',
-    badgeClass: 'bg-red-100 text-red-800',
-    iconClass: 'text-red-600',
+    cardClass: 'border-l-4 border-destructive bg-delta-down-soft/50',
+    badgeClass: 'bg-delta-down-soft text-delta-down',
+    iconClass: 'text-delta-down',
   },
   critical: {
     label: 'Critical — 1-2 Sessions Left',
     sublabel: 'Request new authorization immediately',
     icon: <ShieldAlert className="w-4 h-4" />,
-    cardClass: 'border-l-4 border-orange-500 bg-orange-50',
-    badgeClass: 'bg-orange-100 text-orange-800',
-    iconClass: 'text-orange-600',
+    cardClass: 'border-l-4 border-warning bg-warning-soft/50',
+    badgeClass: 'bg-warning-soft text-warning',
+    iconClass: 'text-warning',
   },
   warning: {
     label: 'Warning — 3 Sessions Left',
     sublabel: 'Request new authorization soon',
     icon: <AlertTriangle className="w-4 h-4" />,
-    cardClass: 'border-l-4 border-yellow-400 bg-yellow-50',
-    badgeClass: 'bg-yellow-100 text-yellow-800',
-    iconClass: 'text-yellow-600',
+    cardClass: 'border-l-4 border-warning bg-warning-soft/50',
+    badgeClass: 'bg-warning-soft text-warning',
+    iconClass: 'text-warning',
   },
   pending: {
     label: 'Authorization Pending',
     sublabel: 'Follow up with insurance',
     icon: <Clock className="w-4 h-4" />,
-    cardClass: 'border-l-4 border-blue-400 bg-blue-50',
-    badgeClass: 'bg-blue-100 text-blue-800',
-    iconClass: 'text-blue-600',
+    cardClass: 'border-l-4 border-brand-text/50 bg-surface-2',
+    badgeClass: 'bg-surface-2 text-brand-text',
+    iconClass: 'text-brand-text',
   },
   ok: {
     label: 'On Track',
     sublabel: '',
     icon: <ShieldCheck className="w-4 h-4" />,
-    cardClass: 'border-l-4 border-green-400 bg-green-50',
-    badgeClass: 'bg-green-100 text-green-800',
-    iconClass: 'text-green-600',
+    cardClass: 'border-l-4 border-delta-up bg-delta-up-soft/50',
+    badgeClass: 'bg-delta-up-soft text-delta-up',
+    iconClass: 'text-delta-up',
   },
 };
 
@@ -115,8 +115,8 @@ export function AuthAlertPanel({
   return (
     <Card className="border-border shadow-sm rounded-xl flex flex-col py-0 gap-0 overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3 shrink-0 [.border-b]:pb-3">
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-brand-blue">
-          <BellRing className="w-4 h-4 text-brand-gold" />
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-brand-text">
+          <BellRing className="w-4 h-4 text-gold-text" />
           Authorization Alerts
         </CardTitle>
         {urgent.length > 0 && (
@@ -148,27 +148,27 @@ export function AuthAlertPanel({
       <CardContent className="p-0 overflow-y-auto max-h-[440px]" data-testid="auth-alert-list">
         {error ? (
           <div className="flex items-start gap-2.5 p-4 text-sm">
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-            <p className="text-red-700">Could not load authorization alerts. Please refresh.</p>
+            <AlertCircle className="w-4 h-4 text-delta-down shrink-0 mt-0.5" />
+            <p className="text-delta-down">Could not load authorization alerts. Please refresh.</p>
           </div>
         ) : isLoading ? (
           <div className="p-3 space-y-2">
-            {[1, 2].map(i => <div key={i} className="h-16 rounded-lg bg-gray-100 animate-pulse" />)}
+            {[1, 2].map(i => <div key={i} className="h-16 rounded-lg bg-surface-2 animate-pulse" />)}
           </div>
         ) : urgent.length === 0 && filtered ? (
           <div className="flex items-start gap-2.5 p-4 text-sm">
             <ShieldCheck className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="text-muted-foreground">No authorization alerts for {selected}.</p>
-              <button type="button" className="text-xs underline text-brand-blue" onClick={() => onInsuranceChange?.('')}>
+              <button type="button" className="text-xs underline text-brand-text" onClick={() => onInsuranceChange?.('')}>
                 Show all insurances ({actionable.length})
               </button>
             </div>
           </div>
         ) : urgent.length === 0 ? (
           <div className="flex items-start gap-2.5 p-4 text-sm">
-            <ShieldCheck className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />
-            <p className="text-green-700">All patients are on track. No authorization requests needed.</p>
+            <ShieldCheck className="w-4 h-4 text-delta-up shrink-0 mt-0.5" />
+            <p className="text-delta-up">All patients are on track. No authorization requests needed.</p>
           </div>
         ) : (
           <div className="divide-y divide-border">
@@ -184,7 +184,7 @@ export function AuthAlertPanel({
                     <div className="flex items-center gap-2 min-w-0">
                       <span className={`shrink-0 ${cfg.iconClass}`}>{cfg.icon}</span>
                       <div className="min-w-0">
-                        <p className="font-semibold text-sm leading-tight text-brand-blue truncate">{alert.patientName}</p>
+                        <p className="font-semibold text-sm leading-tight text-brand-text truncate">{alert.patientName}</p>
                         <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
                           <span className="text-xs text-muted-foreground truncate">{alert.insurance}</span>
                           <span className={`shrink-0 px-1.5 py-px rounded text-[10px] font-semibold whitespace-nowrap ${cfg.badgeClass}`}>
@@ -196,11 +196,11 @@ export function AuthAlertPanel({
                   </button>
                   <div className="ml-auto flex shrink-0 items-center gap-2 py-1.5">
                     {alert.periodExpired ? (
-                      <span className="text-xs font-semibold leading-tight text-slate-600">
+                      <span className="text-xs font-semibold leading-tight text-muted-foreground">
                         {alert.unusedExpiredSessions > 0 ? `${alert.unusedExpiredSessions} unused · expired` : 'Expired'}
                       </span>
                     ) : alert.sessionsRemaining !== null && (
-                      <span className="text-xs font-semibold leading-tight text-gray-600">{alert.sessionsRemaining} left</span>
+                      <span className="text-xs font-semibold leading-tight text-muted-foreground">{alert.sessionsRemaining} left</span>
                     )}
                     <div className="flex items-center gap-1.5">
                       <AuthorizationActionButtons
