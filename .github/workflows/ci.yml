@@ -86,6 +86,11 @@ jobs:
 
       # Add Missing Session (historical correction of a previous period), end
       # to end through the real router, PostgREST and Postgres. Synthetic data.
+      - name: P4-P53 dashboard metrics real-Postgres suite (KPI parity, snapshots, discharge audit)
+        env:
+          REQUIRE_PG_INTEGRATION: "1"
+        run: npx vitest run server/dashboardMetrics.pg.integration.test.ts
+
       - name: Historical session backfill suite (PostgREST + Postgres)
         env:
           REQUIRE_PG_INTEGRATION: "1"
