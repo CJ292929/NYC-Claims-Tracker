@@ -421,23 +421,25 @@ export async function listActivityLog(filters: {
   return { rows: (data ?? []).map(toAuditLogRow), total: count ?? 0 };
 }
 
+/** P4-P53: atomic + audited (set_patient_active_with_audit). Discharging
+ *  stamps date and reason; reactivating clears both (unchanged behaviour).
+ *  One PATIENT_DISCHARGED / PATIENT_REACTIVATED audit row when anything changed. */
 export async function setPatientActive(
   id: string,
   isActive: boolean,
-  dischargeDate?: number | null,
-  dischargeReason?: string | null
+  dischargeDate: number | null | undefined,
+  dischargeReason: string | null | undefined,
+  actor: ActorContext,
 ): Promise<void> {
-  const update: Record<string, unknown> = { is_active: isActive };
-  if (!isActive) {
-    // Discharging — stamp date and reason
-    update.discharge_date = dischargeDate ?? Date.now();
-    update.discharge_reason = dischargeReason ?? null;
-  } else {
-    // Reactivating — clear discharge fields
-    update.discharge_date = null;
-    update.discharge_reason = null;
-  }
-  const { error } = await supabase.from("patients").update(update).eq("id", id);
+  const { error } = await supabase.rpc("set_patient_active_with_audit", {
+    p_patient_id: id,
+    p_is_active: isActive,
+    p_discharge_date: isActive ? null : (dischargeDate ?? Date.now()),
+    p_discharge_reason: isActive ? null : (dischargeReason ?? null),
+    p_actor_id: actor.actorId,
+    p_actor_type: actor.actorType,
+    p_actor_display: actor.actorDisplay,
+  });
   if (error) {
     console.error("[Supabase] setPatientActive:", error);
     throw error;

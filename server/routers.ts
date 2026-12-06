@@ -78,6 +78,7 @@ import { applyPendingEob, dismissPendingEob, listPendingEob, pendingEobApplyInpu
 import type { ClinicUser } from "../drizzle/schema";
 import { sdk } from "./_core/sdk";
 import { getActorContext } from "./actorIdentity";
+import { DASHBOARD_RANGES, getDashboardMetrics } from "./dashboardMetrics";
 import { commitPatientCsvImport, patientCsvCommitInput, patientCsvPreviewInput, previewPatientCsvImport } from "./patientCsvImport";
 import { randomUUID } from "crypto";
 import { ONE_YEAR_MS } from "@shared/const";
@@ -761,8 +762,8 @@ export const appRouter = router({
         dischargeDate: z.number().nullable().optional(),
         dischargeReason: z.string().nullable().optional(),
       }))
-      .mutation(async ({ input }) => {
-        await setPatientActive(input.id, input.isActive, input.dischargeDate, input.dischargeReason);
+      .mutation(async ({ ctx, input }) => {
+        await setPatientActive(input.id, input.isActive, input.dischargeDate, input.dischargeReason, getActorContext(ctx.user));
         return { success: true };
       }),
 
@@ -1760,6 +1761,13 @@ export const appRouter = router({
   // only, same gate as Staff Management (adminOrOwnerProcedure). Read-only:
   // there is no mutation here, and audit_logs itself has no browser-reachable
   // write path at all (service_role-only, see the P4-P17 migration's RLS).
+  // P4-P53: read-only KPI values, deltas and series. Staff get no claims_follow_up key.
+  dashboard: router({
+    metrics: normalProtectedProcedure
+      .input(z.object({ range: z.enum(DASHBOARD_RANGES) }))
+      .query(async ({ ctx, input }) => getDashboardMetrics(input.range, canAccessClaims(ctx.user))),
+  }),
+
   activityLog: router({
     list: adminOrOwnerProcedure
       .input(z.object({
