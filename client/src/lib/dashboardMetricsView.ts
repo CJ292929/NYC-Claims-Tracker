@@ -3,7 +3,8 @@
  *
  * The KPI cards and the trend chart both read the single server source
  * (server/dashboardMetrics.ts). Nothing here estimates a value: a null delta
- * stays null ("Collecting…"), and days before the first snapshot stay empty.
+ * stays null ("Collecting…"). Days before the first snapshot show the server's
+ * estimate from records (flagged, drawn dashed) or stay empty when none exists.
  */
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
@@ -88,30 +89,51 @@ export function rangeStartIso(today: string, range: DashboardRangeKey): string {
   return addDaysIso(today, range === "30d" ? -29 : range === "90d" ? -89 : -364);
 }
 
-export interface ChartRow { date: string; value: number | null }
+export interface ChartRow {
+  date: string;
+  /** Real value: daily snapshot (or today's live KPI), or the New Patients count. Drawn solid. */
+  value: number | null;
+  /** Estimated from records (days before the first snapshot). Drawn dashed. The first real
+   *  day repeats the real value here so the dashed line joins the solid one. */
+  estimated: number | null;
+  /** True when this day's shown value is an estimate. */
+  isEstimated: boolean;
+}
+
+export interface ChartPoint { date: string; value: number; estimated: boolean }
 
 export interface ChartModel {
   rows: ChartRow[];
-  /** Points with a real value. */
-  points: Array<{ date: string; value: number }>;
-  /** Shaded "no history" span (inclusive), Active / Completed only. */
+  /** Points with a value (real or estimated). */
+  points: ChartPoint[];
+  /** Shaded "no history" span (inclusive), Active / Completed only, where neither
+   *  an estimate nor a snapshot exists. */
   noHistory: { from: string; to: string } | null;
-  latest: { date: string; value: number } | null;
-  min: { date: string; value: number } | null;
-  max: { date: string; value: number } | null;
+  /** Estimated span (inclusive), Active / Completed only. */
+  estimatedSpan: { from: string; to: string } | null;
+  latest: ChartPoint | null;
+  min: ChartPoint | null;
+  max: ChartPoint | null;
 }
+
+export const ESTIMATED_LABEL = "Estimated from records";
+export const SNAPSHOT_LABEL = "Daily snapshot";
 
 /**
  * One row per calendar day of the range. Active / Completed come from daily
  * snapshots; today's point is the live KPI value (same number the card shows).
- * Days before history_starts_on are null (no line, no zeros) and shaded.
+ * Days before history_starts_on use the server's estimate from records when it
+ * has one (flagged, drawn dashed); days with neither stay null and shaded.
  * New patients come from visits, so every day has a real count (missing = 0).
+ * Estimates are chart-only: no delta reads them.
  */
 export function buildChartModel(data: DashboardMetricsData, metric: ChartMetric): ChartModel {
   const { today, range, series, kpis } = data;
   const from = rangeStartIso(today, range);
   const byDay = new Map<string, number>();
+  const estByDay = new Map<string, number>();
   let noHistory: ChartModel["noHistory"] = null;
+  let estimatedSpan: ChartModel["estimatedSpan"] = null;
 
   if (metric === "new") {
     for (const p of series.new) byDay.set(p.date, p.value);
@@ -121,25 +143,44 @@ export function buildChartModel(data: DashboardMetricsData, metric: ChartMetric)
     const live = metric === "active" ? kpis.active_patients : kpis.completed_patients;
     if (live) byDay.set(today, live.value);
     const starts = series.history_starts_on;
-    if (!starts || starts > from) {
-      const to = addDaysIso(starts && starts <= today ? starts : today, -1);
-      if (to >= from) noHistory = { from, to };
+    const est = (metric === "active" ? series.active_estimated : series.completed_estimated) ?? [];
+    for (const p of est) {
+      // Never on or after the first real snapshot; never over a real value.
+      if (p.date < from || p.date > today || (starts && p.date >= starts) || byDay.has(p.date)) continue;
+      estByDay.set(p.date, p.value);
     }
+    const estDays = Array.from(estByDay.keys()).sort();
+    if (estDays.length) estimatedSpan = { from: estDays[0], to: estDays[estDays.length - 1] };
+    const realFrom = starts && starts <= today ? starts : today;
+    const covered = estimatedSpan && estimatedSpan.from < realFrom ? estimatedSpan.from : realFrom;
+    if (covered > from) noHistory = { from, to: addDaysIso(covered, -1) };
   }
 
   const rows: ChartRow[] = [];
+  let prevEstimated = false;
   for (let d = from; d <= today; d = addDaysIso(d, 1)) {
     const inGap = noHistory !== null && d <= noHistory.to;
-    const v = byDay.get(d);
-    rows.push({ date: d, value: inGap ? null : v ?? (metric === "new" ? 0 : null) });
+    const est = estByDay.get(d);
+    if (!inGap && est !== undefined) {
+      rows.push({ date: d, value: null, estimated: est, isEstimated: true });
+      prevEstimated = true;
+      continue;
+    }
+    const v = inGap ? null : byDay.get(d) ?? (metric === "new" ? 0 : null);
+    // Bridge: the first real point after an estimate also starts the dashed line's end.
+    rows.push({ date: d, value: v, estimated: prevEstimated && v !== null ? v : null, isEstimated: false });
+    prevEstimated = false;
   }
-  const points = rows.filter((r): r is { date: string; value: number } => r.value !== null);
+  const points: ChartPoint[] = rows.flatMap((r): ChartPoint[] =>
+    r.isEstimated ? [{ date: r.date, value: r.estimated!, estimated: true }]
+      : r.value !== null ? [{ date: r.date, value: r.value, estimated: false }] : []);
   const pick = (better: (a: number, b: number) => boolean) =>
-    points.reduce<{ date: string; value: number } | null>((acc, p) => (acc === null || better(p.value, acc.value) ? p : acc), null);
+    points.reduce<ChartPoint | null>((acc, p) => (acc === null || better(p.value, acc.value) ? p : acc), null);
   return {
     rows,
     points,
     noHistory,
+    estimatedSpan,
     latest: points.length ? points[points.length - 1] : null,
     min: pick((a, b) => a < b),
     max: pick((a, b) => a > b),
@@ -154,12 +195,13 @@ export function chartSummary(model: ChartModel, metric: ChartMetric, range: Dash
   const n = (v: number) => v.toLocaleString("en-US");
   let text = `${name}, ${span}: latest ${n(model.latest.value)} on ${formatLongDate(model.latest.date)}; ` +
     `lowest ${n(model.min.value)} on ${formatLongDate(model.min.date)}; highest ${n(model.max.value)} on ${formatLongDate(model.max.date)}.`;
+  if (model.estimatedSpan) text += ` ${formatLongDate(model.estimatedSpan.from)} to ${formatLongDate(model.estimatedSpan.to)} is estimated from records; later days are daily snapshots.`;
   if (model.noHistory) text += ` No history before ${formatLongDate(addDaysIso(model.noHistory.to, 1))}.`;
   return text;
 }
 
 /** "Tue, Dec 9 · Active patients 441" */
-export function tooltipText(date: string, metric: ChartMetric, value: number): string {
+export function tooltipText(date: string, metric: ChartMetric, value: number, estimated = false): string {
   const name = METRIC_OPTIONS.find(m => m.value === metric)!.series;
-  return `${formatWeekdayDate(date)} · ${name} ${value.toLocaleString("en-US")}`;
+  return `${formatWeekdayDate(date)} · ${estimated ? "Estimated " + name.toLowerCase() : name} ${value.toLocaleString("en-US")}`;
 }

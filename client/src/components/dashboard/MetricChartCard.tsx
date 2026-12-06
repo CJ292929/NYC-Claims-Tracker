@@ -8,23 +8,44 @@ import { cn } from '@/lib/utils';
 import { CollectingBadge, DeltaBadge } from './DeltaBadge';
 import { SegmentedToggle } from './SegmentedToggle';
 import {
-  METRIC_OPTIONS, RANGE_OPTIONS, addDaysIso, buildChartModel, chartSummary, formatAxisDate, formatLongDate,
+  ESTIMATED_LABEL, METRIC_OPTIONS, RANGE_OPTIONS, SNAPSHOT_LABEL, addDaysIso, buildChartModel, chartSummary, formatAxisDate, formatLongDate,
   formatSigned, tooltipText, type ChartMetric, type DashboardMetricsData, type DashboardRangeKey, type TrendDelta,
 } from '@/lib/dashboardMetricsView';
 
-/** Recharts tooltip body: "Tue, Dec 9 · Active patients 441". Exported for tests. */
+/** Recharts tooltip body: "Tue, Dec 9 · Active patients 441", or "… · Estimated active
+ *  patients 430" on an estimated day. Exported for tests. */
 export function ChartTooltipCard({ active, payload, metric }: {
   active?: boolean;
-  payload?: Array<{ payload?: { date: string; value: number | null } }>;
+  payload?: Array<{ payload?: { date: string; value: number | null; estimated?: number | null; isEstimated?: boolean } }>;
   metric: ChartMetric;
 }) {
   const row = payload?.[0]?.payload;
-  if (!active || !row || row.value === null) return null;
-  const [day, rest] = tooltipText(row.date, metric, row.value).split(' · ');
+  if (!active || !row) return null;
+  const isEstimated = row.isEstimated === true;
+  const value = isEstimated ? row.estimated ?? null : row.value;
+  if (value === null || value === undefined) return null;
+  const [day, rest] = tooltipText(row.date, metric, value, isEstimated).split(' · ');
   return (
     <div data-testid="chart-tooltip" className="rounded-xl border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
       <div className="text-muted-foreground">{day}</div>
       <div className="font-semibold">{rest}</div>
+      {isEstimated && <div data-testid="chart-tooltip-estimated" className="text-muted-foreground">{ESTIMATED_LABEL}</div>}
+    </div>
+  );
+}
+
+/** Legend for Active / Completed when part of the line is estimated. Exported for tests. */
+export function ChartLegend() {
+  return (
+    <div data-testid="chart-legend" className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5" data-testid="legend-estimated">
+        <svg aria-hidden="true" width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke="var(--chart-line)" strokeWidth="2" strokeDasharray="4 3" /></svg>
+        {ESTIMATED_LABEL}
+      </span>
+      <span className="inline-flex items-center gap-1.5" data-testid="legend-snapshot">
+        <svg aria-hidden="true" width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke="var(--chart-line)" strokeWidth="2" /></svg>
+        {SNAPSHOT_LABEL}
+      </span>
     </div>
   );
 }
@@ -152,6 +173,20 @@ export function MetricChartCard({
                     width={44}
                   />
                   <Tooltip cursor={{ stroke: 'var(--chart-cursor)', strokeWidth: 1 }} content={<ChartTooltipCard metric={metric} />} />
+                  {model.estimatedSpan && (
+                    <Area
+                      type="monotone"
+                      dataKey="estimated"
+                      name={ESTIMATED_LABEL}
+                      stroke="var(--chart-line)"
+                      strokeWidth={2}
+                      strokeDasharray="5 4"
+                      fill="none"
+                      connectNulls={false}
+                      isAnimationActive={false}
+                      activeDot={{ r: 4, fill: 'var(--card)', stroke: 'var(--chart-line)', strokeWidth: 2 }}
+                    />
+                  )}
                   <Area
                     type="monotone"
                     dataKey="value"
@@ -165,6 +200,7 @@ export function MetricChartCard({
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+            {model.estimatedSpan && <ChartLegend />}
             {model.noHistory && (
               <p data-testid="chart-no-history" className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                 <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-sm bg-surface-2 ring-1 ring-border" />

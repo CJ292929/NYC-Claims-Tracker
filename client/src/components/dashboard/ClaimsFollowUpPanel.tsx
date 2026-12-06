@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { LIVE_DASHBOARD_QUERY } from '@/lib/liveRefresh';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
@@ -26,7 +27,7 @@ export function ClaimsFollowUpPanel({ insurance, onSelectPatient, previewLimit, 
   // Scoped by the same insurance filter as the Claims Status counts and the
   // Patients list, so this panel can never disagree with them on screen.
   const queryInput = { insurance: insurance || undefined };
-  const { data: followUpClaims = [], isLoading, isError } = trpc.claims.getFollowUpClaims.useQuery(queryInput);
+  const { data: followUpClaims = [], isLoading, isError } = trpc.claims.getFollowUpClaims.useQuery(queryInput, LIVE_DASHBOARD_QUERY);
   const markResolved = trpc.claims.markResolved.useMutation({
     onMutate: async ({ id }) => {
       // Optimistically remove the card immediately

@@ -13,8 +13,37 @@
     }
   },
   "routes": [
-    { "handle": "filesystem" },
-    { "src": "^/api/(.*)$", "dest": "/api/server" },
-    { "src": "^/(?!api/).*$", "dest": "/index.html" }
+    {
+      "src": "^/assets/(.*)$",
+      "headers": {
+        "Cache-Control": "public, max-age=31536000, immutable"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/version\\.json$",
+      "headers": {
+        "Cache-Control": "no-cache, no-store, must-revalidate"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/(?!api/|assets/|version\\.json$).*$",
+      "headers": {
+        "Cache-Control": "no-cache, must-revalidate"
+      },
+      "continue": true
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "^/api/(.*)$",
+      "dest": "/api/server"
+    },
+    {
+      "src": "^/(?!api/).*$",
+      "dest": "/index.html"
+    }
   ]
 }

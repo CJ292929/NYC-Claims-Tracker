@@ -4,6 +4,7 @@ import NotFound from "@/pages/NotFound";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
+import { UpdateBanner } from "./components/UpdateBanner";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
 import ChangePassword from "./pages/ChangePassword";
@@ -205,6 +206,7 @@ function App() {
       <ThemeProvider>
         <TooltipProvider>
           <Toaster />
+          <UpdateBanner />
           <IdentityCacheGuard />
           <Router />
         </TooltipProvider>

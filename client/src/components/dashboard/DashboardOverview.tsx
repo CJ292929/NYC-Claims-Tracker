@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
+import { LIVE_DASHBOARD_QUERY } from '@/lib/liveRefresh';
 import { AlertCircle, AlertTriangle, CheckCircle2, PauseCircle, RefreshCw, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { trpc } from '@/lib/trpc';
@@ -52,9 +53,9 @@ function useRefreshMetricsOnSourceChange() {
 /** P4-P54: KPI row + patient trend chart, both from dashboard.metrics only. */
 export function DashboardOverview({ canAccessClaims }: { canAccessClaims: boolean }) {
   const [range, setRange] = useState<DashboardRangeKey>('30d');
-  const [metric, setMetric] = useState<ChartMetric>('active');
+  const [metric, setMetric] = useState<ChartMetric>('new'); // P4-P56: New has full real history
   // Input is the range only: the server decides whether claims_follow_up is returned.
-  const query = trpc.dashboard.metrics.useQuery({ range }, { placeholderData: keepPreviousData });
+  const query = trpc.dashboard.metrics.useQuery({ range }, { placeholderData: keepPreviousData, ...LIVE_DASHBOARD_QUERY });
   useRefreshMetricsOnSourceChange();
   const { data, isLoading, isError, isFetching, refetch } = query;
   const failed = isError && !data;

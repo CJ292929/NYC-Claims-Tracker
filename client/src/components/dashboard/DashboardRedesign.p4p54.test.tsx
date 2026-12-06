@@ -85,6 +85,8 @@ function renderOverview(canAccessClaims: boolean) {
   const qc = new QueryClient();
   return render(<QueryClientProvider client={qc}><DashboardOverview canAccessClaims={canAccessClaims} /></QueryClientProvider>);
 }
+/** P4-P56: the chart opens on New Patients; these P4-P54 checks are about Active. */
+const showActive = () => fireEvent.click(screen.getByRole("radio", { name: "Active Patients" }));
 const cards = () => within(screen.getByTestId("dashboard-kpi-grid")).getAllByRole("link");
 const card = (label: string) => cards().find(c => c.getAttribute("aria-label")!.startsWith(`${label}:`))!;
 
@@ -171,6 +173,10 @@ describe("P4-P54 metric chart", () => {
     h.data = metrics();
     renderOverview(true);
     expect(screen.getByRole("group", { name: "Chart metric" })).toBeTruthy();
+    // P4-P56: New Patients (first visit) is the default metric.
+    expect(screen.getByRole("radio", { name: "New Patients (first visit)" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("chart-headline-value").textContent).toBe("12");
+    showActive();
     expect(screen.getByTestId("chart-headline-value").textContent).toBe("214");
     fireEvent.click(screen.getByRole("radio", { name: "New Patients (first visit)" }));
     expect(screen.getByTestId("chart-headline-value").textContent).toBe("12");
@@ -202,6 +208,7 @@ describe("P4-P54 metric chart", () => {
   it("Active before history_starts_on: shaded, labelled, no line and no zeros there", () => {
     h.data = metrics();
     renderOverview(true);
+    showActive();
     expect(screen.getByTestId("chart-no-history").textContent).toContain("No history before Dec 6, 2026");
     const model = buildChartModel(h.data, "active");
     expect(model.noHistory).toEqual({ from: "2026-11-21", to: "2026-12-05" });
@@ -213,6 +220,7 @@ describe("P4-P54 metric chart", () => {
   it("fewer than 2 points: single value and the build-up message", () => {
     h.data = metrics({ historyStartsOn: TODAY, snapshotsTo: TODAY, activeKpi: kpi(214, null, "up") });
     renderOverview(true);
+    showActive();
     const box = screen.getByTestId("chart-single-point");
     expect(box.textContent).toContain("214");
     expect(box.textContent).toContain("Trend appears as daily history builds up");
@@ -230,6 +238,7 @@ describe("P4-P54 metric chart", () => {
   it("accessible summary with latest / lowest / highest", () => {
     h.data = metrics();
     renderOverview(true);
+    showActive();
     const plot = screen.getByTestId("chart-plot");
     const summary = screen.getByTestId("chart-summary");
     expect(plot.getAttribute("aria-describedby")).toBe(summary.id);
@@ -241,8 +250,9 @@ describe("P4-P54 metric chart", () => {
   it("latest chart point equals the KPI card (live value, not the last nightly snapshot)", () => {
     h.data = metrics({ activeKpi: kpi(441, 430, "up") });
     renderOverview(true);
+    showActive();
     const model = buildChartModel(h.data, "active");
-    expect(model.latest).toEqual({ date: TODAY, value: 441 });
+    expect(model.latest).toEqual({ date: TODAY, value: 441, estimated: false });
     expect(within(card("Active Patients")).getByTestId("metric-card-value").textContent).toBe("441");
     expect(screen.getByTestId("chart-headline-value").textContent).toBe("441");
     expect(chartSummary(model, "active", "30d")).toContain("latest 441 on Dec 20, 2026");

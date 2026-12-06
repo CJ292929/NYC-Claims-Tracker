@@ -11,6 +11,7 @@ const { state, rpc, from } = vi.hoisted(() => {
     counts: { active_patients: 40, completed_patients: 5, auth_attention: 6, on_hold: 2, claims_follow_up: 9 },
     snapshots: [] as Array<Record<string, unknown>>,
     selectedColumns: [] as string[],
+    estimated: [] as Array<{ day: string; active_patients: number; completed_patients: number }>,
   };
   const rpc = vi.fn(async (name: string, args?: { p_from: string; p_to: string }) => {
     if (name === "dashboard_kpi_counts") return { data: [state.counts], error: null };
@@ -21,6 +22,7 @@ const { state, rpc, from } = vi.hoisted(() => {
       }
       return { data: out, error: null };
     }
+    if (name === "dashboard_estimated_series") return { data: state.estimated, error: null };
     if (name === "set_patient_active_with_audit") return { data: { changed: true }, error: null };
     throw new Error(`unexpected rpc ${name}`);
   });
@@ -139,6 +141,32 @@ describe("buildDashboardMetrics", () => {
     expect(m.series.new).toHaveLength(30);
     expect(m.series.active).toEqual([]);
     expect(m.series.history_starts_on).toBeNull();
+  });
+
+  it("P4-P56: estimated points are chart-only, in range, and stop before the first snapshot", () => {
+    const est = (day: string, v: number) => ({ day, active_patients: v, completed_patients: v - 1 });
+    const m = buildDashboardMetrics({
+      today, range: "30d", counts, snapshots: [snap("2026-12-05", 1)], historyStartsOn: "2026-12-05",
+      newSeries: [],
+      // A row on/after the first snapshot and one outside the range must be dropped.
+      estimatedSeries: [est("2026-12-04", 30), est("2026-12-03", 29), est("2026-12-05", 99), est("2026-10-01", 5)],
+      claimsAllowed: true,
+    });
+    expect(m.series.active_estimated).toEqual([{ date: "2026-12-03", value: 29 }, { date: "2026-12-04", value: 30 }]);
+    expect(m.series.completed_estimated).toEqual([{ date: "2026-12-03", value: 28 }, { date: "2026-12-04", value: 29 }]);
+    // Estimates never feed deltas: still "Collecting…" (no D−7 snapshot).
+    for (const k of Object.values(m.kpis)) expect(k).toMatchObject({ value_7d_ago: null, delta_abs: null, direction: null });
+    expect(m.series.active).toEqual([{ date: "2026-12-05", value: 1 }]);
+  });
+
+  it("P4-P56: an estimate on the D−7 day does not create a delta", () => {
+    const m = buildDashboardMetrics({
+      today, range: "30d", counts, snapshots: [], historyStartsOn: null, newSeries: [],
+      estimatedSeries: [{ day: addDays(today, -7), active_patients: 10, completed_patients: 2 }],
+      claimsAllowed: true,
+    });
+    expect(m.series.active_estimated).toEqual([{ date: addDays(today, -7), value: 10 }]);
+    expect(m.kpis.active_patients).toMatchObject({ value_7d_ago: null, delta_abs: null, delta_pct: null, direction: null });
   });
 });
 

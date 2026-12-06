@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { LIVE_DASHBOARD_QUERY } from '@/lib/liveRefresh';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -94,7 +95,7 @@ export function AuthAlertPanel({
   /** Present = show the insurance selector; receives the new selection. */
   onInsuranceChange?: (insurance: string) => void;
 }) {
-  const { data: alerts = [], isLoading, error } = trpc.visits.authAlerts.useQuery();
+  const { data: alerts = [], isLoading, error } = trpc.visits.authAlerts.useQuery(undefined, LIVE_DASHBOARD_QUERY);
   // Same shared catalog query the Dashboard uses (react-query dedupes it).
   const { data: insurerCatalog = [] } = trpc.insurance.list.useQuery(undefined, { enabled: !!onInsuranceChange });
   const { requestingId, markRequested } = useMarkAuthorizationRequested();
