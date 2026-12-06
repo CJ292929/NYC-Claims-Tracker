@@ -55,6 +55,24 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  /* P4-P52 semantic theme roles (light in :root, dark in .dark) */
+  --color-surface: var(--card);
+  --color-surface-raised: var(--popover);
+  --color-surface-2: var(--surface-2);
+  --color-brand-text: var(--brand-text);
+  --color-gold-text: var(--gold-text);
+  --color-action: var(--action);
+  --color-action-foreground: var(--action-foreground);
+  --color-delta-up: var(--delta-up);
+  --color-delta-up-soft: var(--delta-up-soft);
+  --color-delta-down: var(--delta-down);
+  --color-delta-down-soft: var(--delta-down-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-chart-line: var(--chart-line);
+  --color-chart-fill: var(--chart-fill);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-cursor: var(--chart-cursor);
 }
 
 :root {
@@ -89,55 +107,93 @@
   --secondary: var(--gold);
   --secondary-foreground: var(--navy);
   --muted: var(--light-gray);
-  --muted-foreground: var(--dark-gray);
+  /* P4-P52 approved contrast fix: was var(--dark-gray) #6B7280 (4.47:1 on page bg) */
+  --muted-foreground: #5F6672;
   --accent: var(--gold);
   --accent-foreground: var(--navy);
   --destructive: #DC2626;
-  --destructive-foreground: oklch(0.985 0 0);
+  --destructive-foreground: #FFFFFF; /* = the text-white the destructive button/badge used before P4-P52 */
   --border: var(--light-gray);
   --input: var(--cream);
   --ring: var(--gold);
+  /* Light keeps the navy sidebar (owner decision). Foreground = the white the shell used. */
   --sidebar: var(--navy);
-  --sidebar-foreground: var(--cream);
+  --sidebar-foreground: #FFFFFF;
   --sidebar-accent: var(--gold);
   --sidebar-accent-foreground: var(--navy);
   --sidebar-border: var(--navy-light);
   --sidebar-ring: var(--gold);
+
+  /* P4-P52 semantic roles */
+  --surface-2: #F2EFEA;
+  --brand-text: var(--navy);
+  --gold-text: #8A5A0B;
+  --action: var(--gold);
+  --action-foreground: #111827;
+  --delta-up: #166534;
+  --delta-up-soft: #DCFCE7;
+  --delta-down: #B91C1C;
+  --delta-down-soft: #FEE2E2;
+  --warning: #B45309;
+  --warning-soft: #FFFBEB;
+  --chart-line: #1E3A5F;
+  --chart-fill: rgb(30 58 95 / 0.14);
+  --chart-grid: #EEEBE5;
+  --chart-cursor: #D6D1C8;
 }
 
 .dark {
-  --primary: var(--color-blue-700);
-  --primary-foreground: var(--color-blue-50);
-  --sidebar-primary: var(--color-blue-500);
-  --sidebar-primary-foreground: var(--color-blue-50);
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.85 0.005 65);
-  --card: oklch(0.21 0.006 285.885);
-  --card-foreground: oklch(0.85 0.005 65);
-  --popover: oklch(0.21 0.006 285.885);
-  --popover-foreground: oklch(0.85 0.005 65);
-  --secondary: oklch(0.24 0.006 286.033);
-  --secondary-foreground: oklch(0.7 0.005 65);
-  --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067);
-  --accent: oklch(0.274 0.006 286.033);
-  --accent-foreground:  oklch(0.92 0.005 65);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.488 0.243 264.376);
-  --chart-1: var(--color-blue-300);
-  --chart-2: var(--color-blue-500);
-  --chart-3: var(--color-blue-600);
-  --chart-4: var(--color-blue-700);
-  --chart-5: var(--color-blue-800);
-  --sidebar: oklch(0.21 0.006 285.885);
-  --sidebar-foreground: oklch(0.85 0.005 65);
-  --sidebar-accent: oklch(0.274 0.006 286.033);
-  --sidebar-accent-foreground:  oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.488 0.243 264.376);
+  color-scheme: dark;
+  /* Dark surfaces are near-black; navy is reserved for fills/accents. */
+  --navy: #1B2A40;
+  --background: #0B0C0E;
+  --foreground: #ECECEE;
+  --card: #141518;
+  --card-foreground: #ECECEE;
+  --popover: #1C1E22;
+  --popover-foreground: #ECECEE;
+  --primary: #E8A93C;
+  --primary-foreground: #0B0C0E;
+  --secondary: #1C1E22;
+  --secondary-foreground: #ECECEE;
+  --muted: #1C1E22;
+  --muted-foreground: #9CA3AF;
+  --accent: #1C1E22;
+  --accent-foreground: #ECECEE;
+  --destructive: #F87171;
+  --destructive-foreground: #0B0C0E;
+  --border: #26282D;
+  --input: #26282D;
+  --ring: #7FA3D6;
+  --chart-1: #E8A93C;
+  --chart-2: #7FA3D6;
+  --chart-3: #A9C1E3;
+  --chart-4: #4ADE80;
+  --chart-5: #F87171;
+  --sidebar: #0F1012;
+  --sidebar-foreground: #ECECEE;
+  --sidebar-primary: #E8A93C;
+  --sidebar-primary-foreground: #0B0C0E;
+  --sidebar-accent: #1B2A40;
+  --sidebar-accent-foreground: #E8EAF0;
+  --sidebar-border: #26282D;
+  --sidebar-ring: #7FA3D6;
+
+  --surface-2: #1C1E22;
+  --brand-text: #A9C1E3;
+  --gold-text: #F0B954;
+  --action: #E8A93C;
+  --action-foreground: #0B0C0E;
+  --delta-up: #4ADE80;
+  --delta-up-soft: #12301F;
+  --delta-down: #F87171;
+  --delta-down-soft: #3A1414;
+  --warning: #FBBF24;
+  --warning-soft: #2A2110;
+  --chart-line: #7FA3D6;
+  --chart-fill: rgb(127 163 214 / 0.22);
+  --chart-grid: #222429;
+  --chart-cursor: #3A3D44;
 }
 
 @layer base {
@@ -192,6 +248,15 @@
   }
   ::-webkit-scrollbar-thumb:hover {
     background: var(--gold-dark);
+  }
+  .dark ::-webkit-scrollbar-track {
+    background: var(--background);
+  }
+  .dark ::-webkit-scrollbar-thumb {
+    border-color: var(--background);
+  }
+  .dark ::selection {
+    color: var(--foreground);
   }
 }
 

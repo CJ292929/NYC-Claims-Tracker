@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import fs from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin, type ViteDevServer } from "vite";
+import { isDarkModeFlagOn, themeBootScript } from "./client/src/lib/themeBoot";
 import { vitePluginManusRuntime } from "vite-plugin-manus-runtime";
 
 // =============================================================================
@@ -150,7 +151,28 @@ function vitePluginManusDebugCollector(): Plugin {
   };
 }
 
-const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector()];
+/**
+ * P4-P52: blocking inline theme script at the top of <head> (before CSS) so
+ * <html> has the right class before first paint. VITE_ENABLE_DARK_MODE is read
+ * at build time; unset means dark mode off (forced light).
+ */
+function vitePluginThemeBoot(): Plugin {
+  let enabled = false;
+  return {
+    name: "nychr-theme-boot",
+    configResolved(config) {
+      enabled = isDarkModeFlagOn(config.env.VITE_ENABLE_DARK_MODE);
+    },
+    transformIndexHtml(html) {
+      return {
+        html,
+        tags: [{ tag: "script", children: themeBootScript(enabled), injectTo: "head-prepend" }],
+      };
+    },
+  };
+}
+
+const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginThemeBoot()];
 
 export default defineConfig({
   plugins,
