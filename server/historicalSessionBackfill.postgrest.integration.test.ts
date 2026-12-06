@@ -30,7 +30,7 @@ import type { AuthenticatedUser } from "./_core/sdk";
 import type { TrpcContext } from "./_core/context";
 import { determineActivePeriod, getPeriodMetrics } from "../shared/authPeriodMetrics";
 import { resolveAuthPeriod } from "../shared/claimImport";
-import { linkedClaimsForDate } from "../shared/moveVisitClaims";
+import { laterVisitsInPeriod, linkedClaimsForDate, serviceDate } from "../shared/moveVisitClaims";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const MIGRATIONS_DIR = path.join(REPO_ROOT, "supabase", "migrations");
@@ -693,7 +693,7 @@ describeDb("Historical session backfill through the real app + PostgREST + Postg
         UPDATE visit_records SET period_expired_at=NULL WHERE patient_id='${p}' AND auth_period=3; COMMIT;`);
       await q(`UPDATE visit_records SET date_of_service='2026-05-01' WHERE patient_id=$1 AND auth_period=2 AND date_of_service IS NOT NULL`,[p]);
       const chronology=await rows(p);
-      await expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({code:'CONFLICT',message:expect.stringMatching(/outside/)});
+      await expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({code:'CONFLICT',message:'Period 2 has visits on or after 2026-04-05 (2026-05-01). Visits must stay in date order across periods.'});
       expect(await rows(p)).toEqual(chronology);
       await q(`UPDATE visit_records SET date_of_service='2026-03-02' WHERE patient_id=$1 AND auth_period=2 AND date_of_service IS NOT NULL`,[p]);
       await q(`DELETE FROM visit_records WHERE patient_id=$1 AND auth_period=3`,[p]);
@@ -752,6 +752,159 @@ describeDb("Historical session backfill through the real app + PostgREST + Postg
           decision:{action:'create',authPeriod:1,periodSource:'context'}}]}] });
       expect(result.groups[0].lines[0].status).not.toBe('saved');
       expect(await q(`SELECT id FROM claims_records WHERE patient_id=$1 AND date_of_service='2026-06-01'`,[p])).toHaveLength(0);
+    });
+  });
+
+  // P4-P45: Period 3 (expired) holds 05-19, 05-26, 06-02, 06-03; staff move
+  // 05-26 and every later visit into Period 4 in one confirmed action.
+  describe("Move a visit with all later visits (P4-P45)", () => {
+    const P3_DATES = ["2026-05-19", "2026-05-26", "2026-06-02", "2026-06-03"];
+    async function tailFixture(opts: { p4Authorized?: number } = {}) {
+      const [{ id: p }] = await q<{ id: string }>(`INSERT INTO patients (name, insurance) VALUES ('Synthetic Tail', 'Synthetic Ins') RETURNING id`);
+      for (const [i, dos] of [...P3_DATES, null, null].entries()) {
+        await q(`INSERT INTO visit_records (patient_id, sessions_authorized, sessions_remaining, session_number, auth_period, date_of_service, auth_status, total_insurance_reimbursement)
+                 VALUES ($1, 6, $2, $3, 3, $4, 'approved', $5)`, [p, 6 - i, i + 1, dos, dos ? 70 + i : null]);
+      }
+      await api().setPeriodExpired({ patientId: p, authPeriod: 3, expired: true });
+      const n4 = opts.p4Authorized ?? 4;
+      for (let i = 1; i <= n4; i++) {
+        await q(`INSERT INTO visit_records (patient_id, sessions_authorized, sessions_remaining, session_number, auth_period, auth_status)
+                 VALUES ($1, $2, $2, $3, 4, 'approved')`, [p, n4, i]);
+      }
+      await q(`INSERT INTO claims_records(patient_id, auth_period, date_of_service, cpt_codes, charge_amount, insurance_reimbursement, payment_received, payment_date, patient_amount_due, patient_amount_paid)
+        VALUES ($1,3,'2026-05-19','97110',25,NULL,NULL,NULL,NULL,NULL),
+               ($1,3,'2026-05-26','97110',100,80,80,'2026-07-01',20,20), ($1,3,'2026-05-26','97140',50,40,40,'2026-07-01',10,NULL),
+               ($1,3,'2026-06-02','97110',100,75,75,'2026-07-15',25,25), ($1,3,'2026-06-03','97530',60,NULL,NULL,NULL,NULL,NULL)`, [p]);
+      return p;
+    }
+    /** Payload built exactly as the dialog builds it: visits from listByPatient,
+     *  claim rows (snake_case) from the real claims route. */
+    async function moveInput(p: string, date: string, includeLater: boolean) {
+      const visits = await api().listByPatient({ patientId: p }) as any[];
+      const served = await caller(CLINIC_ADMIN).claims.getByPatientAndPeriod({ patientId: p, authPeriod: 3 });
+      const sel = visits.find(v => v.authPeriod === 3 && v.dateOfService && serviceDate(v.dateOfService) === date)!;
+      const ids = (d: string) => linkedClaimsForDate(served, d).map(c => c.id);
+      return {
+        patientId: p, visitId: sel.id, sourcePeriod: 3, destinationPeriod: 4, dateOfService: date, claimIds: ids(date),
+        ...(includeLater ? { includeLater: true, laterVisits: laterVisitsInPeriod(visits, 3, date).map(v => ({
+          visitId: v.id, dateOfService: serviceDate(v.dateOfService), claimIds: ids(serviceDate(v.dateOfService)) })) } : {}),
+      };
+    }
+    const claimRows = (p: string) => q(`SELECT *, date_of_service::text AS dos FROM claims_records WHERE patient_id=$1 ORDER BY date_of_service, cpt_codes`, [p]);
+    const visitMoney = (p: string) => q(`SELECT date_of_service::text AS dos, total_insurance_reimbursement FROM visit_records
+      WHERE patient_id=$1 AND date_of_service IS NOT NULL ORDER BY date_of_service`, [p]);
+    async function unchanged(p: string, fn: () => Promise<unknown>) {
+      const [v, c, m] = [await rows(p), await claimRows(p), await visitMoney(p)];
+      await fn();
+      expect(await rows(p)).toEqual(v);
+      expect(await claimRows(p)).toEqual(c);
+      expect(await visitMoney(p)).toEqual(m);
+      expect(await audits(p, 'VISIT_PERIOD_MOVED')).toHaveLength(0);
+    }
+
+    it("tail move puts 05-26, 06-02 and 06-03 in Period 4 with every claim line and payment intact, one audit per visit in one batch", async () => {
+      const p = await tailFixture();
+      const input = await moveInput(p, "2026-05-26", true);
+      expect(input.laterVisits!.map(v => v.dateOfService)).toEqual(["2026-06-02", "2026-06-03"]);
+      const claimsBefore = await claimRows(p);
+      const moneyBefore = await visitMoney(p);
+      const p3Before = await rows(p, 3);
+      const result = await api(CLINIC_ADMIN).moveToPeriod(input);
+      expect(result.moved.map(m => m.dateOfService)).toEqual(["2026-06-03", "2026-06-02", "2026-05-26"]);
+      expect((await rows(p, 4)).filter(r => r.dos).map(r => r.dos).sort()).toEqual(["2026-05-26", "2026-06-02", "2026-06-03"]);
+      const p3After = await rows(p, 3);
+      expect(p3After.filter(r => r.dos).map(r => r.dos)).toEqual(["2026-05-19"]);
+      expect(p3After).toHaveLength(p3Before.length);
+      expect(p3After.every(r => r.expired_at === p3Before[0].expired_at)).toBe(true);
+      expect((await rows(p, 4)).every(r => !r.expired)).toBe(true);
+      const after = await api().listByPatient({ patientId: p });
+      expect(getPeriodMetrics(after, 3)).toMatchObject({ completed: 1 });
+      expect(getPeriodMetrics(after, 4)).toMatchObject({ authorized: 4, completed: 3, remaining: 1 });
+      expect(await visitMoney(p)).toEqual(moneyBefore);
+      const claimsAfter = await claimRows(p);
+      expect(claimsAfter).toHaveLength(claimsBefore.length);
+      const PAYMENT_FIELDS = ["charge_amount", "insurance_billed", "insurance_reimbursement", "payment_received", "payment_date",
+        "patient_amount_due", "patient_amount_paid", "claim_status", "claim_submitted_date", "cpt_codes", "date_of_service", "id"];
+      for (let i = 0; i < claimsAfter.length; i++) {
+        for (const f of PAYMENT_FIELDS) expect(claimsAfter[i][f]).toEqual(claimsBefore[i][f]);
+        const { auth_period, visit_number, updated_by, updated_by_type, updated_at, ...rest } = claimsAfter[i];
+        const { auth_period: a0, visit_number: v0, updated_by: b0, updated_by_type: t0, updated_at: u0, ...rest0 } = claimsBefore[i];
+        expect(rest).toEqual(rest0);
+        expect(auth_period).toBe(claimsAfter[i].dos === "2026-05-19" ? 3 : 4);
+      }
+      const log = await audits(p, 'VISIT_PERIOD_MOVED');
+      expect(log).toHaveLength(3);
+      expect(new Set(log.map(l => l.entity_id)).size).toBe(3);
+      expect(new Set(log.map(l => l.after_data.batch_id))).toEqual(new Set([result.batchId]));
+      expect(result.batchId).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
+    it("single move of 05-26 is refused while Period 3 holds later visits, naming them, and nothing changes", async () => {
+      const p = await tailFixture();
+      const input = await moveInput(p, "2026-05-26", false);
+      await unchanged(p, () => expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({ code: 'CONFLICT',
+        message: "Period 3 still has later visits (2026-06-02, 2026-06-03). Move those first, or use 'Move this and all later visits'." }));
+      // A single move of the latest visit still works, and its audit has no batch id.
+      await api(CLINIC_ADMIN).moveToPeriod(await moveInput(p, "2026-06-03", false));
+      const [one] = await audits(p, 'VISIT_PERIOD_MOVED');
+      expect(one.after_data.batch_id).toBeUndefined();
+    });
+
+    it("refuses a tail move when the destination lacks capacity for all visits", async () => {
+      const p = await tailFixture({ p4Authorized: 2 });
+      const input = await moveInput(p, "2026-05-26", true);
+      await unchanged(p, () => expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({ code: 'CONFLICT',
+        message: "Period 4 has no remaining capacity for this move: 3 visit(s) to move, 2 of 2 sessions remaining." }));
+    });
+
+    it("refuses a tail move when one date already exists in the destination", async () => {
+      const p = await tailFixture();
+      await q(`UPDATE visit_records SET date_of_service='2026-06-02' WHERE patient_id=$1 AND auth_period=4 AND session_number=1`, [p]);
+      const input = await moveInput(p, "2026-05-26", true);
+      await unchanged(p, () => expect(api(CLINIC_ADMIN).moveToPeriod(input)).rejects.toMatchObject({ code: 'CONFLICT',
+        message: "This service date already exists: 2026-06-02 in Period 4. Resolve the conflict first." }));
+    });
+
+    it("refuses a stale tail (a later visit added after the preview)", async () => {
+      const p = await tailFixture();
+      const input = await moveInput(p, "2026-05-26", true);
+      await unchanged(p, () => expect(api(CLINIC_ADMIN).moveToPeriod({ ...input, laterVisits: input.laterVisits!.slice(0, 1) }))
+        .rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringMatching(/visits in Period 3 changed/) }));
+    });
+
+    it("moving every dated visit out of expired Period 3 keeps its rows and mark; P0038 still refuses removing its last row", async () => {
+      const p = await tailFixture();
+      const p3Before = await rows(p, 3);
+      await api(CLINIC_ADMIN).moveToPeriod(await moveInput(p, "2026-05-19", true));
+      const p3 = await rows(p, 3);
+      expect(p3.filter(r => r.dos)).toHaveLength(0);
+      expect(p3).toHaveLength(p3Before.length);
+      expect(p3.every(r => r.expired_at === p3Before[0].expired_at)).toBe(true);
+      expect(await audits(p, 'VISIT_PERIOD_MOVED')).toHaveLength(4);
+      for (const r of p3.slice(1)) await q(`DELETE FROM visit_records WHERE id=$1`, [r.id]);
+      await expect(q(`DELETE FROM visit_records WHERE id=$1`, [p3[0].id])).rejects.toMatchObject({ code: 'P0038' });
+      expect(await rows(p, 3)).toHaveLength(1);
+    });
+
+    it("concurrent tail move and Add Missing Session on the same patient: no partial move, no unmarked row", async () => {
+      for (const dos of ["2026-06-05", "2026-05-20", "2026-06-05"]) {
+        await q("TRUNCATE audit_logs, claims_records, visit_records, patients CASCADE");
+        const p = await tailFixture();
+        const mark = (await rows(p, 3))[0].expired_at;
+        const input = await moveInput(p, "2026-05-26", true);
+        const results = await Promise.allSettled([
+          api(CLINIC_ADMIN).moveToPeriod(input),
+          api().addMissingSession({ patientId: p, authPeriod: 3, dateOfService: dos }),
+        ]);
+        expect(results.some(r => r.status === 'fulfilled')).toBe(true);
+        const moved = (await rows(p, 4)).filter(r => r.dos).length;
+        expect([0, 3]).toContain(moved);
+        expect(await audits(p, 'VISIT_PERIOD_MOVED')).toHaveLength(moved);
+        expect(results[0].status === 'fulfilled').toBe(moved === 3);
+        const p3 = await rows(p, 3);
+        expect(p3.every(r => r.expired_at === mark)).toBe(true);
+        expect((await rows(p, 4)).every(r => !r.expired)).toBe(true);
+      }
     });
   });
 
