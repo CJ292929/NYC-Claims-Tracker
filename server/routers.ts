@@ -193,6 +193,11 @@ export function toHoldRpcError(err: unknown): unknown {
   }
 }
 
+// Move to another period refusals (P4-P43 / P4-P45): message shown as is.
+// P0080 ordering, P0081 capacity, P0082 expiry, P0083 duplicate date,
+// P0084 future date, P0085 batch changed since preview.
+const MOVE_VISIT_CONFLICT_CODES = ["P0070", "P0036", "P0038", "22023", "P0080", "P0081", "P0082", "P0083", "P0084", "P0085"];
+
 const visitRecordInput = z.object({
   sessionsAuthorized: z.number().nullable().optional(),
   sessionsRemaining: z.number().nullable().optional(),
@@ -1262,23 +1267,37 @@ export const appRouter = router({
         patientId: z.string().uuid(), visitId: z.string().uuid(),
         sourcePeriod: z.number().int().min(1), destinationPeriod: z.number().int().min(1),
         dateOfService: z.string().refine(isCalendarDate), claimIds: z.array(z.string().uuid()),
+        // P4-P45: tail move. laterVisits are every later-dated visit of the
+        // source period, as previewed; the RPC re-checks the exact set.
+        includeLater: z.boolean().default(false),
+        laterVisits: z.array(z.object({
+          visitId: z.string().uuid(), dateOfService: z.string().refine(isCalendarDate), claimIds: z.array(z.string().uuid()),
+        })).max(500).default([]),
       }))
       .mutation(async ({ input, ctx }) => {
         const { supabase } = await import("./supabase");
         const actor = getActorContext(ctx.user);
-        const { data, error } = await supabase.rpc("move_visit_period_with_audit", {
+        const moves = [
+          { visitId: input.visitId, dateOfService: input.dateOfService, claimIds: input.claimIds },
+          ...(input.includeLater ? input.laterVisits : []),
+        ];
+        if (!input.includeLater && input.laterVisits.length) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Later visits are only sent with 'Move this and all later visits'." });
+        }
+        const { data, error } = await supabase.rpc("move_visits_period_with_audit", {
           p_patient_id: input.patientId, p_visit_id: input.visitId,
           p_source_period: input.sourcePeriod, p_destination_period: input.destinationPeriod,
-          p_date_of_service: input.dateOfService, p_claim_ids: input.claimIds,
+          p_date_of_service: input.dateOfService, p_include_later: input.includeLater, p_moves: moves,
           p_actor_id: actor.actorId, p_actor_type: actor.actorType, p_actor_display: actor.actorDisplay,
         });
         if (error) {
-          if (["P0070", "P0036", "P0038", "22023"].includes(error.code)) {
+          if (MOVE_VISIT_CONFLICT_CODES.includes(error.code)) {
             throw new TRPCError({ code: "CONFLICT", message: error.message });
           }
           throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Move failed. Both periods are unchanged.", cause: error });
         }
-        return data as { visitId: string; authPeriod: number };
+        return data as { visitId: string; authPeriod: number; batchId: string | null;
+          moved: { visitId: string; dateOfService: string; claimCount: number }[] };
       }),
 
     addMissingSession: normalProtectedProcedure

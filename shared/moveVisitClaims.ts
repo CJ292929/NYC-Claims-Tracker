@@ -16,6 +16,20 @@ export function serviceDate(value: unknown): string {
   return value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
 }
 
+/** P4-P45: dated visits of `period` after `date`, earliest first. These are
+ *  the visits a "Move this and all later visits" moves with the selected one;
+ *  the move RPC re-checks the exact set (P0085). */
+export function laterVisitsInPeriod<T extends { authPeriod: number | null; dateOfService: unknown }>(
+  visits: readonly T[],
+  period: number,
+  date: string,
+): T[] {
+  if (!date) return [];
+  return visits
+    .filter(v => v.authPeriod === period && v.dateOfService && serviceDate(v.dateOfService) > date)
+    .sort((a, b) => serviceDate(a.dateOfService).localeCompare(serviceDate(b.dateOfService)));
+}
+
 /** Claim lines in the server response that share the visit's service date. */
 export function linkedClaimsForDate<T extends { date_of_service?: unknown }>(
   claims: readonly T[] | null | undefined,

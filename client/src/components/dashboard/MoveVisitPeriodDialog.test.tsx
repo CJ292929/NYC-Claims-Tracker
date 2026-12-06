@@ -12,6 +12,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 const h = vi.hoisted(() => ({
   claims: [] as any[],
   mutate: vi.fn(),
+  error: null as null | { message: string },
 }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -19,7 +20,7 @@ vi.mock('@/lib/trpc', () => ({
   trpc: {
     useUtils: () => ({ invalidate: vi.fn() }),
     claims: { getByPatientAndPeriod: { useQuery: () => ({ data: h.claims, isFetching: false, isError: false }) } },
-    visits: { moveToPeriod: { useMutation: () => ({ mutate: h.mutate, isPending: false, error: null }) } },
+    visits: { moveToPeriod: { useMutation: () => ({ mutate: h.mutate, isPending: false, error: h.error, reset: vi.fn() }) } },
   },
 }));
 
@@ -53,7 +54,7 @@ function openAndChoose() {
   fireEvent.change(screen.getByLabelText('Destination period'), { target: { value: '3' } });
 }
 
-afterEach(() => { cleanup(); h.mutate.mockReset(); });
+afterEach(() => { cleanup(); h.mutate.mockReset(); h.error = null; });
 
 describe('MoveVisitPeriodDialog linked claims (real snake_case server rows)', () => {
   it('shows "Linked claims (3)" for a visit with 3 claim lines and sends all 3 ids', () => {
@@ -86,5 +87,82 @@ describe('MoveVisitPeriodDialog linked claims (real snake_case server rows)', ()
     expect(screen.getByText('Linked claims (0)')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm move' }));
     expect(h.mutate.mock.calls[0][0].claimIds).toEqual([]);
+  });
+});
+
+// P4-P45: move a visit together with every later visit in its period.
+describe('MoveVisitPeriodDialog tail move (P4-P45)', () => {
+  const id = (n: number) => `00000000-0000-4000-8000-0000000000${n}`;
+  const p3 = [
+    { id: id(11), authPeriod: 3, dateOfService: '2026-05-19' },
+    { id: id(12), authPeriod: 3, dateOfService: '2026-05-26' },
+    { id: id(13), authPeriod: 3, dateOfService: '2026-06-02T00:00:00.000Z' },
+    { id: id(14), authPeriod: 3, dateOfService: '2026-06-03' },
+    { id: id(15), authPeriod: 4, dateOfService: null },
+  ];
+  function open(visitId: string) {
+    h.claims = [
+      claimRow(id(21), '2026-05-26', '97110', '100.00', '80.00', '80.00'),
+      claimRow(id(22), '2026-05-26', '97140', '50.00', null, null),
+      claimRow(id(23), '2026-06-02', '97110', '100.00', '75.00', '75.00'),
+      claimRow(id(24), '2026-05-19', '97110', '25.00', null, null),
+    ];
+    render(<MoveVisitPeriodDialog patientId={PATIENT} period={3} visits={p3} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Move to another period' }));
+    fireEvent.change(screen.getByLabelText('Date of Service to move'), { target: { value: visitId } });
+    fireEvent.change(screen.getByLabelText('Destination period'), { target: { value: '4' } });
+  }
+
+  it('offers no choice for the latest visit in the period', () => {
+    open(id(14));
+    expect(screen.queryByLabelText('Only this visit')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Confirm move' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('requires a choice when later visits exist, and lists every tail date with claim counts', () => {
+    open(id(12));
+    expect(screen.getByLabelText('Only this visit')).toBeTruthy();
+    expect(screen.getByLabelText('This visit and all later visits (3)')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Confirm move' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText('This visit and all later visits (3)'));
+    const list = screen.getByTestId('tail-list').textContent;
+    expect(list).toContain('2026-05-26 · 2 linked claims');
+    expect(list).toContain('2026-06-02 · 1 linked claim');
+    expect(list).toContain('2026-06-03 · 0 linked claims');
+    expect(list).not.toContain('2026-05-19');
+    expect(list).toContain('Total claim lines: 3');
+  });
+
+  it('sends the single-visit payload for "Only this visit"', () => {
+    open(id(12));
+    fireEvent.click(screen.getByLabelText('Only this visit'));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm move' }));
+    expect(h.mutate.mock.calls[0][0]).toEqual({
+      patientId: PATIENT, visitId: id(12), sourcePeriod: 3, destinationPeriod: 4, dateOfService: '2026-05-26',
+      claimIds: [id(21), id(22)],
+    });
+  });
+
+  it('sends the tail payload once, even on a double click', () => {
+    open(id(12));
+    fireEvent.click(screen.getByLabelText('This visit and all later visits (3)'));
+    const button = screen.getByRole('button', { name: 'Confirm move of 3 visits' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(h.mutate).toHaveBeenCalledTimes(1);
+    expect(h.mutate.mock.calls[0][0]).toEqual({
+      patientId: PATIENT, visitId: id(12), sourcePeriod: 3, destinationPeriod: 4, dateOfService: '2026-05-26',
+      claimIds: [id(21), id(22)], includeLater: true,
+      laterVisits: [
+        { visitId: id(13), dateOfService: '2026-06-02', claimIds: [id(23)] },
+        { visitId: id(14), dateOfService: '2026-06-03', claimIds: [] },
+      ],
+    });
+  });
+
+  it('keeps the server refusal visible in the dialog', () => {
+    h.error = { message: "Period 3 still has later visits (2026-06-02, 2026-06-03). Move those first, or use 'Move this and all later visits'." };
+    open(id(12));
+    expect(screen.getByRole('alert').textContent).toMatch(/still has later visits \(2026-06-02, 2026-06-03\)/);
   });
 });
