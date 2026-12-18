@@ -299,8 +299,8 @@ export function AuthorizationRecordsWorkspace({ onViewVisits }: { onViewVisits: 
                           )}
                         </div>
                         <div>
-                          <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Valid Until</p>
-                          <p className="text-brand-blue">{formatDate(r.authValidUntil)}</p>
+                          <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Authorization Expiration Date</p>
+                          <p className="text-brand-blue">{r.authValidUntil == null ? 'Not set' : formatDate(r.authValidUntil)}</p>
                         </div>
                         <div>
                           <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Auth Submitted</p>
@@ -332,7 +332,7 @@ export function AuthorizationRecordsWorkspace({ onViewVisits }: { onViewVisits: 
                       <th scope="col" className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">Completed</th>
                       <th scope="col" className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">Remaining</th>
                       <th scope="col" className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">Auth Status</th>
-                      <th scope="col" className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">Valid Until</th>
+                      <th scope="col" className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">Authorization Expiration Date</th>
                       <th scope="col" className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">Auth Submitted</th>
                       <th scope="col" className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">Urgency</th>
                       <th scope="col" className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">Actions</th>
@@ -363,7 +363,7 @@ export function AuthorizationRecordsWorkspace({ onViewVisits }: { onViewVisits: 
                             )}
                           </td>
                           <td className="px-4 py-2.5 text-sm whitespace-nowrap"><StatusBadge status={r.authStatus} /></td>
-                          <td className="px-4 py-2.5 text-sm text-muted-foreground whitespace-nowrap">{formatDate(r.authValidUntil)}</td>
+                          <td className="px-4 py-2.5 text-sm text-muted-foreground whitespace-nowrap">{r.authValidUntil == null ? 'Not set' : formatDate(r.authValidUntil)}</td>
                           <td className="px-4 py-2.5 text-sm text-muted-foreground whitespace-nowrap">{formatDate(r.dateAshSubmitted)}</td>
                           <td className="px-4 py-2.5 text-sm whitespace-nowrap"><UrgencyBadge urgency={r.urgency} />{isHoldEffective(r) && <> <OnHoldBadge /></>}</td>
                           <td className="px-4 py-2.5 text-sm whitespace-nowrap">

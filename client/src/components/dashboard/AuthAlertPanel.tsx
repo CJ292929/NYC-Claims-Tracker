@@ -13,6 +13,7 @@ import {
   CalendarX,
 } from 'lucide-react';
 import { trpc } from '@/lib/trpc';
+import { formatCalendarDate } from '@/lib/date';
 import { URGENCY_SORT_ORDER } from '@/lib/authorizationRecordFilters';
 import { ApproveAuthorizationDialog, AuthorizationActionButtons, useMarkAuthorizationRequested, type ApproveTarget } from './AuthorizationActions';
 import { HoldAuthorizationRequestDialog, HoldRequestButton, type HoldTarget } from './AuthorizationHold';
@@ -192,6 +193,9 @@ export function AuthAlertPanel({
                             {alert.authExpiryWarning ? 'Auth Expiring Soon' : cfg.label}
                           </span>
                         </div>
+                        {alert.authExpiryWarning && alert.authValidUntil != null && (
+                          <p className="text-xs mt-0.5">Authorization expiring on {formatCalendarDate(alert.authValidUntil, { month: 'long', day: 'numeric', year: 'numeric' })}.</p>
+                        )}
                       </div>
                     </div>
                   </button>

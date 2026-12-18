@@ -11,6 +11,7 @@ import { normalizeUsername, escapeLikePattern } from "./_core/username";
 import type { User, Patient, VisitRecord, ClinicUser, InsertVisitRecord, InsurerCatalogEntry } from "../drizzle/schema";
 import { determineActivePeriod, deriveAuthPeriodMetrics, getPeriodMetrics, areAllAuthorizedSessionsUsed } from "@shared/authPeriodMetrics";
 import { deriveAuthorizationUrgency } from "@shared/authUrgency";
+import { expirationForPeriod } from '@shared/authExpiration';
 import type { AuthorizationRequestHoldInfo } from "@shared/authRequestHold";
 import type { AuthorizationRequestHoldRow } from "./supabase.types";
 import type { DismissedEobLine, ExistingClaimLine, SavedDocumentLine } from "@shared/claimImport";
@@ -717,7 +718,7 @@ export async function getAuthAlertSummaries(patientId?: string) {
         patientId: patient.id, patientName: patient.name, insurance: patient.insurance,
         sessionsAuthorized: null, sessionsRemaining: null,
         authStatus: "none" as const, dateAshSubmitted: null, urgency: "ok" as const,
-        authValidUntil: patient.authValidUntil ?? null,
+        authValidUntil: null,
         authPeriod: null,
         latestAuthPeriod: null,
         periodExpired: false,
@@ -747,7 +748,9 @@ export async function getAuthAlertSummaries(patientId?: string) {
     // available sessions (remaining is already 0 — it can't be active).
     const targetMetrics = getPeriodMetrics(pVisits, targetPeriod);
 
-    const authValidUntil = patient.authValidUntil ?? null;
+    // patients.auth_valid_until belongs only to the latest authorization.
+    // Never project it onto an older active period.
+    const authValidUntil = expirationForPeriod(patient.authValidUntil ?? null, targetPeriod, latestPeriod);
     const { urgency, authExpiryWarning } = deriveAuthorizationUrgency({
       remaining: sessionsRemaining,
       authStatus,
