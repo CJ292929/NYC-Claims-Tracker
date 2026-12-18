@@ -27,6 +27,7 @@ import { purgeIdentityScopedQueries } from '@/lib/claimsCache';
 import { useQueryClient } from '@tanstack/react-query';
 import { StatusBadge } from '@/components/dashboard/StatusBadge';
 import { MetricCard } from '@/components/dashboard/MetricCard';
+import { CurrentAuthorizationDates } from '@/components/dashboard/CurrentAuthorizationDates';
 import { FilterChips } from '@/components/dashboard/FilterChips';
 import { AuthAlertPanel } from '@/components/dashboard/AuthAlertPanel';
 import { AUTH_INSURANCE_PARAM } from '@/lib/authAlertInsuranceFilter';
@@ -1839,6 +1840,9 @@ export default function Dashboard() {
               <MetricCard key={label} label={label} value={value} tone={tone} sub={sub} />
             ))}
           </div>
+
+          {/* Saved patient-level authorization dates (one per patient, not per period). */}
+          <CurrentAuthorizationDates authDate={activePatient.authDate} authValidUntil={activePatient.authValidUntil} />
 
           {/* Visit Records — one Card per auth period */}
           {visitsLoading ? (
