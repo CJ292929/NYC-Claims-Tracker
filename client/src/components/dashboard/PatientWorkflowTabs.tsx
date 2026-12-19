@@ -71,7 +71,7 @@ export function MedicalNecessityTab() {
     catch (error) { tab?.close(); errorToast(error as Error); }
   }
   return <div className="space-y-6 p-4 md:p-6">
-    <Card><CardHeader><CardTitle>{id ? 'Edit' : 'New'} Letter of Medical Necessity</CardTitle></CardHeader><CardContent>
+    <Card><CardHeader><CardTitle>{id ? 'Edit' : 'New'} Medical Necessity</CardTitle></CardHeader><CardContent>
       <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
         <Choice label="Patient Name" value={patientId} onChange={setPatientId} options={patients.map(p => ({ id: p.id, name: p.name }))} required />
         <Choice label="Insurance Company" value={insuranceId} onChange={setInsuranceId} options={insurers} required />

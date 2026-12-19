@@ -75,7 +75,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavEntry[] }> = [
           leaf('patients-overview', 'Overview'),
           leaf('patients-records', 'Patient Records'),
           leaf('patients-discharged', 'Discharged Patients'),
-          leaf('patients-medical-necessity', 'Letter of Medical Necessity'),
+          leaf('patients-medical-necessity', 'Medical Necessity'),
           leaf('patients-tracking', 'Patient Tracking'),
           leaf('patients-prior-authorization', 'Prior Authorization'),
         ],

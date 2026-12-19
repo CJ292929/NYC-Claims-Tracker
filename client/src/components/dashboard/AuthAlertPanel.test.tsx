@@ -57,7 +57,8 @@ describe("AuthAlertPanel", () => {
   it("shows the saved expiration calendar date only for an expiration alert", () => {
     h.alerts = [alert('Synthetic Date', 'Aetna', { authValidUntil: Date.UTC(2027, 0, 15), authExpiryWarning: true })];
     render(<AuthAlertPanel onSelectPatient={() => {}} />);
-    expect(screen.getByText('Authorization expiring on January 15, 2027.')).toBeTruthy();
+    expect(screen.getByText('Auth expiring on January 15, 2027')).toBeTruthy();
+    expect(screen.queryByText('Auth Expiring Soon')).toBeNull();
   });
   it("never lists or counts a discharged patient", () => {
     render(<AuthAlertPanel onSelectPatient={() => {}} />);

@@ -66,7 +66,7 @@ describe('derivePatientAlertPresentation: core matrix', () => {
     const result = derivePatientAlertPresentation(visits, 8, ms(3), NOW);
     expect(result.urgency).toBe('warning');
     expect(result.authExpiryWarning).toBe(true);
-    expect(result.label).toBe('Auth Expiring Soon');
+    expect(result.label).toBe('Auth expiring on January 18, 2026');
   });
 
   it('CASE H: remaining 8, approved, expired => warning + expiry presentation', () => {
@@ -74,13 +74,20 @@ describe('derivePatientAlertPresentation: core matrix', () => {
     const result = derivePatientAlertPresentation(visits, 8, ms(-3), NOW);
     expect(result.urgency).toBe('warning');
     expect(result.authExpiryWarning).toBe(true);
-    expect(result.label).toBe('Auth Expiring Soon');
+    expect(result.label).toBe('Auth expiring on January 12, 2026');
   });
 
   it('CASE I: remaining 8, approved, no expiry => ok', () => {
     const visits = [visit(1, 10, '2026-01-01', 'approved')];
     const result = derivePatientAlertPresentation(visits, 8, null, NOW);
     expect(result.urgency).toBe('ok');
+    expect(result.label).toBe('On Track');
+  });
+
+  it('does not warn for an older active period using the latest period expiration', () => {
+    const visits = [visit(1, 10, null, 'approved'), visit(2, 10, null, 'approved')];
+    const result = derivePatientAlertPresentation(visits, 8, ms(3), NOW);
+    expect(result.authExpiryWarning).toBe(false);
     expect(result.label).toBe('On Track');
   });
 });

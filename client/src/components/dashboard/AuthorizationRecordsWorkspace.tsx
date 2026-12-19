@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AlertCircle, Search, ShieldCheck } from 'lucide-react';
 import { trpc } from '@/lib/trpc';
-import { formatCalendarDate } from '@/lib/date';
+import { formatAuthorizationExpirationDate, formatCalendarDate } from '@/lib/date';
 import { StatusBadge } from './StatusBadge';
 import { FilterChips, type FilterChip } from './FilterChips';
 import { URGENCY_COLOR } from '@/lib/patientAuthUrgency';
@@ -300,7 +300,7 @@ export function AuthorizationRecordsWorkspace({ onViewVisits }: { onViewVisits: 
                         </div>
                         <div>
                           <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Authorization Expiration Date</p>
-                          <p className="text-brand-blue">{r.authValidUntil == null ? 'Not set' : formatDate(r.authValidUntil)}</p>
+                          <p className="text-brand-blue">{formatAuthorizationExpirationDate(r.authValidUntil)}</p>
                         </div>
                         <div>
                           <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Auth Submitted</p>
@@ -363,7 +363,7 @@ export function AuthorizationRecordsWorkspace({ onViewVisits }: { onViewVisits: 
                             )}
                           </td>
                           <td className="px-4 py-2.5 text-sm whitespace-nowrap"><StatusBadge status={r.authStatus} /></td>
-                          <td className="px-4 py-2.5 text-sm text-muted-foreground whitespace-nowrap">{r.authValidUntil == null ? 'Not set' : formatDate(r.authValidUntil)}</td>
+                          <td className="px-4 py-2.5 text-sm text-muted-foreground whitespace-nowrap">{formatAuthorizationExpirationDate(r.authValidUntil)}</td>
                           <td className="px-4 py-2.5 text-sm text-muted-foreground whitespace-nowrap">{formatDate(r.dateAshSubmitted)}</td>
                           <td className="px-4 py-2.5 text-sm whitespace-nowrap"><UrgencyBadge urgency={r.urgency} />{isHoldEffective(r) && <> <OnHoldBadge /></>}</td>
                           <td className="px-4 py-2.5 text-sm whitespace-nowrap">

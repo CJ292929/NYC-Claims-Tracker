@@ -1,5 +1,7 @@
 import { deriveAuthPeriodMetrics, isPeriodExpired, type AuthPeriodVisit } from '@shared/authPeriodMetrics';
 import { deriveAuthorizationUrgency, type AuthUrgency } from '@shared/authUrgency';
+import { expirationForPeriod } from '@shared/authExpiration';
+import { formatAuthorizationExpirationDate } from './date';
 
 export interface AuthUrgencyVisit extends AuthPeriodVisit {
   authStatus?: string | null;
@@ -45,8 +47,7 @@ export const URGENCY_COLOR: Record<AuthUrgency, string> = {
 // that same order. Kept separate from getPatientMetrics because that
 // helper's all-exhausted display fallback intentionally discards the status
 // row along with zeroing remaining (see patientMetrics.ts).
-function resolveAuthStatus(visits: AuthUrgencyVisit[]): { authStatus: string | null; periodExpired: boolean } {
-  if (visits.length === 0) return { authStatus: null, periodExpired: false };
+function resolveAuthStatus(visits: AuthUrgencyVisit[]): { authStatus: string | null; periodExpired: boolean; targetPeriod: number; latestPeriod: number } {
 
   const { periods, activePeriod } = deriveAuthPeriodMetrics(visits);
   const latestPeriod = periods[periods.length - 1];
@@ -57,6 +58,8 @@ function resolveAuthStatus(visits: AuthUrgencyVisit[]): { authStatus: string | n
   return {
     authStatus: lastActiveRow?.authStatus ?? null,
     periodExpired: isPeriodExpired(visits, targetPeriod),
+    targetPeriod,
+    latestPeriod,
   };
 }
 
@@ -78,11 +81,13 @@ export function derivePatientAlertPresentation(
   if (visits.length === 0) {
     return { urgency: 'ok', authExpiryWarning: false, label: 'No Authorization On File', color: 'bg-gray-100 text-gray-700', authStatus: null };
   }
-  const { authStatus, periodExpired } = resolveAuthStatus(visits);
+  const { authStatus, periodExpired, targetPeriod, latestPeriod } = resolveAuthStatus(visits);
+  const currentExpiration = authValidUntil == null ? null : new Date(authValidUntil).getTime();
+  const targetExpiration = expirationForPeriod(currentExpiration, targetPeriod, latestPeriod);
   const { urgency, authExpiryWarning } = deriveAuthorizationUrgency({
     remaining,
     authStatus,
-    authValidUntil,
+    authValidUntil: targetExpiration,
     now,
     periodExpired,
   });
@@ -90,7 +95,7 @@ export function derivePatientAlertPresentation(
   return {
     urgency,
     authExpiryWarning,
-    label: authExpiryWarning ? 'Auth Expiring Soon' : URGENCY_LABEL[urgency],
+    label: authExpiryWarning ? `Auth expiring on ${formatAuthorizationExpirationDate(targetExpiration)}` : URGENCY_LABEL[urgency],
     color: URGENCY_COLOR[urgency],
     authStatus,
   };
