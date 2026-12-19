@@ -60,7 +60,8 @@ ALTER TABLE public.authorization_period_notes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.medical_necessity_letters ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.patient_tracking ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.prior_authorization_tracking ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.authorization_period_notes, public.medical_necessity_letters, public.patient_tracking, public.prior_authorization_tracking FROM anon, authenticated;
+REVOKE ALL ON public.authorization_period_notes, public.medical_necessity_letters, public.patient_tracking, public.prior_authorization_tracking FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.authorization_period_notes, public.medical_necessity_letters, public.patient_tracking, public.prior_authorization_tracking TO service_role;
 
 DO $$ BEGIN
   IF to_regclass('storage.buckets') IS NOT NULL THEN
