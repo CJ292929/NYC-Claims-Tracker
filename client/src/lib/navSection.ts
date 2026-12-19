@@ -7,6 +7,9 @@ export function routeToNavSection(location: string): NavSection {
     case '/patients': return 'patients-overview';
     case '/patients/records': return 'patients-records';
     case '/patients/discharged': return 'patients-discharged';
+    case '/patients/medical-necessity': return 'patients-medical-necessity';
+    case '/patients/tracking': return 'patients-tracking';
+    case '/patients/prior-authorization': return 'patients-prior-authorization';
     case '/authorizations': return 'authorizations-overview';
     case '/authorizations/attention': return 'authorizations-attention';
     case '/authorizations/records': return 'authorizations-records';
@@ -29,6 +32,9 @@ export function navSectionToRoute(section: NavSection): string | null {
     case 'patients-overview': return '/patients';
     case 'patients-records': return '/patients/records';
     case 'patients-discharged': return '/patients/discharged';
+    case 'patients-medical-necessity': return '/patients/medical-necessity';
+    case 'patients-tracking': return '/patients/tracking';
+    case 'patients-prior-authorization': return '/patients/prior-authorization';
     case 'authorizations-overview': return '/authorizations';
     case 'authorizations-attention': return '/authorizations/attention';
     case 'authorizations-records': return '/authorizations/records';

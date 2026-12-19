@@ -7,6 +7,9 @@ describe('routeToNavSection', () => {
     expect(routeToNavSection('/patients')).toBe('patients-overview');
     expect(routeToNavSection('/patients/records')).toBe('patients-records');
     expect(routeToNavSection('/patients/discharged')).toBe('patients-discharged');
+    expect(routeToNavSection('/patients/medical-necessity')).toBe('patients-medical-necessity');
+    expect(routeToNavSection('/patients/tracking')).toBe('patients-tracking');
+    expect(routeToNavSection('/patients/prior-authorization')).toBe('patients-prior-authorization');
     expect(routeToNavSection('/authorizations')).toBe('authorizations-overview');
     expect(routeToNavSection('/authorizations/attention')).toBe('authorizations-attention');
     expect(routeToNavSection('/authorizations/on-hold')).toBe('authorizations-on-hold');
@@ -31,6 +34,9 @@ describe('navSectionToRoute', () => {
     expect(navSectionToRoute('patients-overview')).toBe('/patients');
     expect(navSectionToRoute('patients-records')).toBe('/patients/records');
     expect(navSectionToRoute('patients-discharged')).toBe('/patients/discharged');
+    expect(navSectionToRoute('patients-medical-necessity')).toBe('/patients/medical-necessity');
+    expect(navSectionToRoute('patients-tracking')).toBe('/patients/tracking');
+    expect(navSectionToRoute('patients-prior-authorization')).toBe('/patients/prior-authorization');
     expect(navSectionToRoute('authorizations-overview')).toBe('/authorizations');
     expect(navSectionToRoute('authorizations-attention')).toBe('/authorizations/attention');
     expect(navSectionToRoute('authorizations-records')).toBe('/authorizations/records');

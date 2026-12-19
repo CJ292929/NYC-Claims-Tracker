@@ -83,6 +83,7 @@ import { commitPatientCsvImport, patientCsvCommitInput, patientCsvPreviewInput, 
 import { randomUUID } from "crypto";
 import { ONE_YEAR_MS } from "@shared/const";
 import { normalizeInsurerName } from "@shared/insuranceCatalog";
+import { patientWorkflowsRouter } from './patientWorkflows';
 import {
   clearFailedAttempts,
   getClientIp,
@@ -272,6 +273,7 @@ const retiredClaimsImportProcedure = claimsAccessProcedure
   });
 
 export const appRouter = router({
+  patientWorkflows: patientWorkflowsRouter,
   system: systemRouter,
   auth: router({
     // Discriminated on authType so the client can gate on clinic-only concerns

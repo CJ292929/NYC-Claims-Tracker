@@ -28,6 +28,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { StatusBadge } from '@/components/dashboard/StatusBadge';
 import { MetricCard } from '@/components/dashboard/MetricCard';
 import { CurrentAuthorizationDates } from '@/components/dashboard/CurrentAuthorizationDates';
+import { PeriodRemarks } from '@/components/dashboard/PeriodRemarks';
+import { MedicalNecessityTab, PatientTrackingTab, PriorAuthorizationTab } from '@/components/dashboard/PatientWorkflowTabs';
 import { FilterChips } from '@/components/dashboard/FilterChips';
 import { AuthAlertPanel } from '@/components/dashboard/AuthAlertPanel';
 import { AUTH_INSURANCE_PARAM } from '@/lib/authAlertInsuranceFilter';
@@ -64,6 +66,7 @@ import { PatientBulkUploadDialog } from '@/components/dashboard/PatientBulkUploa
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { sumKnownMoney } from '@shared/claimImport';
 import { formatCalendarDate } from '@/lib/date';
+import { expirationForPeriod } from '@shared/authExpiration';
 import { addedAfterLaterVisitIds, orderPeriodVisitsForDisplay } from '@/lib/periodDisplayOrder';
 import type { AuthUrgency } from '@shared/authUrgency';
 
@@ -2019,6 +2022,8 @@ export default function Dashboard() {
                               </div>
 
                               <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
+                                <div><p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Authorization Expiration Date</p>
+                                  <p className="text-brand-blue">{expirationForPeriod(activePatient.authValidUntil, period, Math.max(...visits.map(v => v.authPeriod ?? 1))) != null ? formatCalendarDate(activePatient.authValidUntil) : 'Not set'}</p></div>
                                 <div>
                                   <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Date of Service</p>
                                   <p className="text-brand-blue">
@@ -2117,6 +2122,7 @@ export default function Dashboard() {
                             <thead className="bg-brand-blue/95">
                               <tr>
                                 <th className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">Authorize Session Date</th>
+                                <th className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">Authorization Expiration Date</th>
                                 <th className="px-4 py-2.5 text-left text-xs font-semibold text-white uppercase tracking-wider">
                                   # Authorized
                                   <span className="text-brand-gold font-normal normal-case ml-1">(editable)</span>
@@ -2160,6 +2166,7 @@ export default function Dashboard() {
                           <td className="px-4 py-2.5 text-sm text-brand-blue whitespace-nowrap">
                             {visit.dateOfService ? formatDate(visit.dateOfService) : <span className="text-gray-300 text-lg">—</span>}
                           </td>
+                          <td className="px-4 py-2.5 text-sm text-brand-blue whitespace-nowrap">{expirationForPeriod(activePatient.authValidUntil, period, Math.max(...visits.map(v => v.authPeriod ?? 1))) != null ? formatCalendarDate(activePatient.authValidUntil) : 'Not set'}</td>
                           {/* # Authorized — EDITABLE */}
                           <td className="px-4 py-2.5 text-sm whitespace-nowrap">
                             <div className="font-semibold text-brand-blue text-base">
@@ -2275,6 +2282,7 @@ export default function Dashboard() {
                           </table>
                         </div>
                       </CardContent>
+                      <PeriodRemarks patientId={activePatient.id} period={period} />
                     </Card>
                     )}
 
@@ -3512,6 +3520,14 @@ export default function Dashboard() {
   );
 
   // ── /patients (Overview) ────────────────────────────────────────────────
+
+  if (activeSection === 'patients-medical-necessity' || activeSection === 'patients-tracking' || activeSection === 'patients-prior-authorization') {
+    const title = activeSection === 'patients-medical-necessity' ? 'Letter of Medical Necessity' : activeSection === 'patients-tracking' ? 'Patient Tracking' : 'Prior Authorization';
+    return <DashboardShell activeSection={activeSection} onNavigate={handleNavigate} onSignOut={handleSignOut}
+      signingOut={logoutMutation.isPending} canManageStaff={canManageStaff} canAccessClaims={canAccessClaims} topbarTitle={title}>
+      {activeSection === 'patients-medical-necessity' ? <MedicalNecessityTab /> : activeSection === 'patients-tracking' ? <PatientTrackingTab /> : <PriorAuthorizationTab />}
+    </DashboardShell>;
+  }
 
   if (activeSection === 'patients-overview') {
     return (
