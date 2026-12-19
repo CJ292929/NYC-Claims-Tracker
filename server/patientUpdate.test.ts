@@ -29,6 +29,14 @@ beforeEach(() => {
 });
 
 describe("updatePatient — claimsStatus contract", () => {
+  it("writes the saved authorization expiration as the exact UTC calendar date timestamp", async () => {
+    const savedDate = Date.UTC(2027, 0, 15);
+    await updatePatient("p1", { authValidUntil: savedDate }, ACTOR);
+
+    const payload = rpcMock.mock.calls[0][1].p_data as Record<string, unknown>;
+    expect(payload.auth_valid_until).toBe(savedDate);
+  });
+
   it("omitting claimsStatus (e.g. a name-only edit) leaves claims_status untouched", async () => {
     await updatePatient("p1", { name: "Jonathan Doe" }, ACTOR);
 

@@ -65,7 +65,7 @@ import { LogSessionDialog } from '@/components/dashboard/LogSessionDialog';
 import { PatientBulkUploadDialog } from '@/components/dashboard/PatientBulkUploadDialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { sumKnownMoney } from '@shared/claimImport';
-import { formatCalendarDate } from '@/lib/date';
+import { formatAuthorizationExpirationDate, formatCalendarDate } from '@/lib/date';
 import { expirationForPeriod } from '@shared/authExpiration';
 import { addedAfterLaterVisitIds, orderPeriodVisitsForDisplay } from '@/lib/periodDisplayOrder';
 import type { AuthUrgency } from '@shared/authUrgency';
@@ -188,7 +188,7 @@ function authBannerMessage(
   authExpiryWarning: boolean,
   unusedExpired = 0,
 ): string {
-  if (authExpiryWarning) return `Authorization is expiring soon. Contact ${insurance} to renew.`;
+  if (authExpiryWarning) return `Contact ${insurance} to renew.`;
   switch (urgency) {
     case 'denied': return `Authorization was denied. ${remaining} session(s) remaining.`;
     case 'expired': return unusedExpired > 0
@@ -2023,7 +2023,7 @@ export default function Dashboard() {
 
                               <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
                                 <div><p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Authorization Expiration Date</p>
-                                  <p className="text-brand-blue">{expirationForPeriod(activePatient.authValidUntil, period, Math.max(...visits.map(v => v.authPeriod ?? 1))) != null ? formatCalendarDate(activePatient.authValidUntil) : 'Not set'}</p></div>
+                                  <p className="text-brand-blue">{formatAuthorizationExpirationDate(expirationForPeriod(activePatient.authValidUntil, period, Math.max(...visits.map(v => v.authPeriod ?? 1))))}</p></div>
                                 <div>
                                   <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Date of Service</p>
                                   <p className="text-brand-blue">
@@ -2166,7 +2166,7 @@ export default function Dashboard() {
                           <td className="px-4 py-2.5 text-sm text-brand-blue whitespace-nowrap">
                             {visit.dateOfService ? formatDate(visit.dateOfService) : <span className="text-gray-300 text-lg">—</span>}
                           </td>
-                          <td className="px-4 py-2.5 text-sm text-brand-blue whitespace-nowrap">{expirationForPeriod(activePatient.authValidUntil, period, Math.max(...visits.map(v => v.authPeriod ?? 1))) != null ? formatCalendarDate(activePatient.authValidUntil) : 'Not set'}</td>
+                          <td className="px-4 py-2.5 text-sm text-brand-blue whitespace-nowrap">{formatAuthorizationExpirationDate(expirationForPeriod(activePatient.authValidUntil, period, Math.max(...visits.map(v => v.authPeriod ?? 1))))}</td>
                           {/* # Authorized — EDITABLE */}
                           <td className="px-4 py-2.5 text-sm whitespace-nowrap">
                             <div className="font-semibold text-brand-blue text-base">
@@ -3522,7 +3522,7 @@ export default function Dashboard() {
   // ── /patients (Overview) ────────────────────────────────────────────────
 
   if (activeSection === 'patients-medical-necessity' || activeSection === 'patients-tracking' || activeSection === 'patients-prior-authorization') {
-    const title = activeSection === 'patients-medical-necessity' ? 'Letter of Medical Necessity' : activeSection === 'patients-tracking' ? 'Patient Tracking' : 'Prior Authorization';
+    const title = activeSection === 'patients-medical-necessity' ? 'Medical Necessity' : activeSection === 'patients-tracking' ? 'Patient Tracking' : 'Prior Authorization';
     return <DashboardShell activeSection={activeSection} onNavigate={handleNavigate} onSignOut={handleSignOut}
       signingOut={logoutMutation.isPending} canManageStaff={canManageStaff} canAccessClaims={canAccessClaims} topbarTitle={title}>
       {activeSection === 'patients-medical-necessity' ? <MedicalNecessityTab /> : activeSection === 'patients-tracking' ? <PatientTrackingTab /> : <PriorAuthorizationTab />}

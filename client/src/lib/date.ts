@@ -15,6 +15,10 @@ export function formatCalendarDate(
   return dt.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
 }
 
+export function formatAuthorizationExpirationDate(value: number | null | undefined): string {
+  return value == null ? 'Not set' : formatCalendarDate(value, { month: 'long', day: 'numeric', year: 'numeric' });
+}
+
 const TIMESTAMP_OPTIONS: Intl.DateTimeFormatOptions = {
   month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
 };

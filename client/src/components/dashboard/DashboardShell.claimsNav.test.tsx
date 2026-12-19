@@ -22,6 +22,14 @@ function renderShell(props: { canAccessClaims?: boolean; canManageStaff?: boolea
 }
 
 describe("DashboardShell Claims nav visibility", () => {
+  it("shows Medical Necessity in desktop and mobile navigation", () => {
+    const { desktopNav, mobileNav } = renderShell({});
+    fireEvent.click(within(desktopNav).getByText('Patients').closest('button')!);
+    fireEvent.click(within(mobileNav).getByText('Patients').closest('button')!);
+    expect(within(desktopNav).getByText("Medical Necessity")).toBeTruthy();
+    expect(within(mobileNav).getByText("Medical Necessity")).toBeTruthy();
+    expect(screen.queryByText("Letter of Medical Necessity")).toBeNull();
+  });
   it("shows Claims on desktop and mobile with Claims access (Super Admin / Clinic Admin)", () => {
     const { desktopNav, mobileNav } = renderShell({ canAccessClaims: true, canManageStaff: true });
     expect(within(desktopNav).getByText("Claims")).toBeTruthy();

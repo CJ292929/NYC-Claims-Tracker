@@ -13,7 +13,7 @@ import {
   CalendarX,
 } from 'lucide-react';
 import { trpc } from '@/lib/trpc';
-import { formatCalendarDate } from '@/lib/date';
+import { formatAuthorizationExpirationDate } from '@/lib/date';
 import { URGENCY_SORT_ORDER } from '@/lib/authorizationRecordFilters';
 import { ApproveAuthorizationDialog, AuthorizationActionButtons, useMarkAuthorizationRequested, type ApproveTarget } from './AuthorizationActions';
 import { HoldAuthorizationRequestDialog, HoldRequestButton, type HoldTarget } from './AuthorizationHold';
@@ -187,15 +187,12 @@ export function AuthAlertPanel({
                       <span className={`shrink-0 ${cfg.iconClass}`}>{cfg.icon}</span>
                       <div className="min-w-0">
                         <p className="font-semibold text-sm leading-tight text-brand-text truncate">{alert.patientName}</p>
-                        <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0 mt-0.5">
                           <span className="text-xs text-muted-foreground truncate">{alert.insurance}</span>
-                          <span className={`shrink-0 px-1.5 py-px rounded text-[10px] font-semibold whitespace-nowrap ${cfg.badgeClass}`}>
-                            {alert.authExpiryWarning ? 'Auth Expiring Soon' : cfg.label}
+                          <span className={`px-1.5 py-px rounded text-[10px] font-semibold ${alert.authExpiryWarning ? 'min-w-0 whitespace-normal' : 'shrink-0 whitespace-nowrap'} ${cfg.badgeClass}`}>
+                            {alert.authExpiryWarning ? `Auth expiring on ${formatAuthorizationExpirationDate(alert.authValidUntil)}` : cfg.label}
                           </span>
                         </div>
-                        {alert.authExpiryWarning && alert.authValidUntil != null && (
-                          <p className="text-xs mt-0.5">Authorization expiring on {formatCalendarDate(alert.authValidUntil, { month: 'long', day: 'numeric', year: 'numeric' })}.</p>
-                        )}
                       </div>
                     </div>
                   </button>
